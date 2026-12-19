@@ -256,6 +256,16 @@ input[type="search"]::-webkit-search-decoration { -webkit-appearance: none; }
 }
 .grid3 .field { margin-bottom: 0; }
 .grid3 .label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Voitures : 4 frais sur 2 colonnes */
+.grid3.grid3-as2 { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 12px; }
+
+.grid2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 8px;
+}
+.grid2 .label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#vehicleFields .switch-row { margin: 0 0 14px; }
 
 .field-inline {
   display: flex;
@@ -425,6 +435,7 @@ input[type="search"]::-webkit-search-decoration { -webkit-appearance: none; }
   font-weight: 700;
 }
 #compsCard .search-grid { margin-top: 0; }
+.search-hint { margin: -6px 0 14px; }
 .btn-ico {
   width: 22px;
   height: 22px;
@@ -483,7 +494,7 @@ details.comp-details .comp-list { margin: 0; padding: 0 12px 12px; }
 .src-text small { display: block; font-size: 13px; color: var(--text-2); }
 .src-badge {
   flex: none;
-  min-width: 46px;
+  min-width: 66px;
   padding: 4px 6px;
   border-radius: 8px;
   font-size: 12px;
@@ -882,6 +893,8 @@ input[type="checkbox"].switch:checked {
 .set-row > span:first-child { min-width: 0; font-size: 16px; }
 .set-row small { display: block; font-size: 13px; color: var(--text-2); }
 .set-row .money { flex: none; width: 116px; }
+.set-row .money.money-wide { width: 136px; }
+.set-row .money.unit-wide input { padding-right: 46px; }
 .set-row .money input { text-align: right; padding-right: 32px; }
 .set-row .date { flex: none; width: 170px; }
 .set-row .select-sm { flex: none; width: 170px; }

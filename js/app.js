@@ -5,7 +5,7 @@
   'use strict';
 
   const C = window.Calc;
-  const APP_VERSION = '1.1.0';
+  const APP_VERSION = '1.2.0';
 
   /* ======================================================================
      Constantes
@@ -25,8 +25,12 @@
     ['tablette', 'Tablette'],
     ['ordinateur', 'Ordinateur portable'],
     ['montre', 'Montre connectée'],
+    ['voiture', 'Voiture'],
     ['autre', 'Autre'],
   ];
+  const isCar = cat => cat === 'voiture';
+  const FUELS = [['', 'Indifférent'], ['essence', 'Essence'], ['diesel', 'Diesel'], ['hybride', 'Hybride'], ['electrique', 'Électrique'], ['gpl', 'GPL / E85']];
+  const GEARBOXES = [['', 'Indifférente'], ['manuelle', 'Manuelle'], ['automatique', 'Automatique']];
   const CONDITIONS = [
     ['neuf', 'Neuf'],
     ['tres_bon', 'Très bon'],
@@ -34,13 +38,17 @@
     ['a_reparer', 'À réparer'],
     ['hs', 'HS'],
   ];
+  // Plateformes de revente : e = électronique, v = voitures
   const PLATFORMS = [
-    ['vinted', 'Vinted'],
-    ['leboncoin', 'Leboncoin'],
-    ['ebay', 'eBay'],
-    ['backmarket', 'Back Market'],
-    ['autre', 'Main propre / autre'],
+    ['vinted', 'Vinted', 'e'],
+    ['leboncoin', 'Leboncoin', 'ev'],
+    ['ebay', 'eBay', 'e'],
+    ['backmarket', 'Back Market', 'e'],
+    ['autoscout24', 'AutoScout24', 'v'],
+    ['mobilede', 'mobile.de', 'v'],
+    ['autre', 'Main propre / autre', 'ev'],
   ];
+  const platformsFor = cat => PLATFORMS.filter(p => p[2].includes(isCar(cat) ? 'v' : 'e'));
   const STATUSES = [
     ['a_acheter', 'À acheter'],
     ['achete', 'Acheté'],
@@ -56,17 +64,96 @@
     ['ebay', 'eBay vendus', 'eBay'],
     ['ebay_actif', 'eBay en vente', 'eBay'],
     ['backmarket', 'Back Market', 'BM'],
+    ['autoscout24_fr', 'AutoScout24.fr', 'AS24 FR'],
+    ['autoscout24_de', 'AutoScout24.de', 'AS24 DE'],
+    ['mobilede', 'mobile.de', 'mobile.de'],
     ['autre', 'Autre site', 'Autre'],
   ];
+  const CAR_SOURCES = ['autoscout24_fr', 'autoscout24_de', 'mobilede'];
   const MAX_COMPS = 60;
   const Parser = window.Parser;
 
-  const SEARCH_URLS = {
-    vinted: q => 'https://www.vinted.fr/catalog?search_text=' + q,
-    leboncoin: q => 'https://www.leboncoin.fr/recherche?text=' + q,
-    ebay: q => 'https://www.ebay.fr/sch/i.html?_nkw=' + q + '&LH_Sold=1&LH_Complete=1',
-    backmarket: q => 'https://www.backmarket.fr/fr-fr/search?q=' + q,
+  // Boutons de recherche : électronique / voitures
+  const SEARCH_SITES = {
+    e: [['vinted', 'Vinted'], ['leboncoin', 'Leboncoin'], ['ebay', 'eBay vendus'], ['backmarket', 'Back Market']],
+    v: [['leboncoin', 'Leboncoin'], ['autoscout24_fr', 'AutoScout24.fr'], ['autoscout24_de', 'AutoScout24.de'], ['mobilede', 'mobile.de']],
   };
+
+  // Marques : [noms reconnus, nom dans les adresses AutoScout24, identifiant mobile.de]
+  const MAKES = [
+    ['abarth', 'abarth', 140], ['alfa romeo|alfa', 'alfa-romeo', 900], ['audi', 'audi', 1900], ['bmw', 'bmw', 3500],
+    ['chevrolet', 'chevrolet', 5600], ['chrysler', 'chrysler', 5700], ['citroen', 'citroen', 5900], ['cupra', 'cupra', null],
+    ['dacia', 'dacia', 6600], ['ds automobiles|ds', 'ds-automobiles', null], ['fiat', 'fiat', 8800], ['ford', 'ford', 9000],
+    ['honda', 'honda', 11000], ['hyundai', 'hyundai', 11600], ['jaguar', 'jaguar', 12400], ['jeep', 'jeep', 12600],
+    ['kia', 'kia', 13200], ['lancia', 'lancia', 14700], ['land rover', 'land-rover', 14800], ['lexus', 'lexus', 15200],
+    ['mazda', 'mazda', 16800], ['mercedes-benz|mercedes benz|mercedes', 'mercedes-benz', 17200], ['mini', 'mini', 17500],
+    ['mitsubishi', 'mitsubishi', 17700], ['nissan', 'nissan', 18700], ['opel', 'opel', 19000], ['peugeot', 'peugeot', 19300],
+    ['porsche', 'porsche', 20100], ['renault', 'renault', 20700], ['seat', 'seat', 22500], ['skoda', 'skoda', 22900],
+    ['smart', 'smart', 23000], ['subaru', 'subaru', 23500], ['suzuki', 'suzuki', 23600], ['tesla', 'tesla', 135],
+    ['toyota', 'toyota', 24100], ['volkswagen|vw', 'volkswagen', 25200], ['volvo', 'volvo', 25100],
+  ];
+  // Marques dont le nom de modèle dans l'adresse AutoScout24 n'est pas devinable : on cherche la marque seule
+  const MAKE_ONLY = ['bmw', 'mercedes-benz', 'tesla'];
+  const MODEL_STOP = ['serie', 'series', 'classe', 'class', 'grand', 'range', 'new', 'nouvelle', 'nouveau', 'model', 'type', 'neue', 'neuer'];
+
+  /** Marque et modèle tirés du nom (« Peugeot 208 1.2 PureTech » -> peugeot / 208). */
+  function parseMake(name) {
+    const n = norm(name).replace(/[^a-z0-9\s-]/g, ' ').replace(/\s+/g, ' ').trim();
+    for (const [aliases, slug, mobileId] of MAKES) {
+      for (const a of aliases.split('|')) {
+        if (n === a || n.startsWith(a + ' ')) {
+          const m = n.slice(a.length).trim().split(' ')[0] || '';
+          const model = !MAKE_ONLY.includes(slug) && /^[a-z0-9]+(-[a-z0-9]+)?$/.test(m) && !MODEL_STOP.includes(m) && m.length <= 15 ? m : '';
+          return { slug, mobileId, model };
+        }
+      }
+    }
+    return null;
+  }
+
+  function carRange(d) {
+    const year = C.parseIntLoose(d.year);
+    const hasYear = year >= 1950 && year <= 2100;
+    const r = Math.max(0, Math.round(C.parseNum(settings.carYearRange)));
+    const hasKm = String(d.km || '').trim() !== '';
+    const kmMax = hasKm ? Math.ceil((C.parseIntLoose(d.km) + C.parseNum(settings.carKmRange)) / 10000) * 10000 : null;
+    return { hasYear, from: year - r, to: year + r, kmMax };
+  }
+
+  function searchUrl(site, d) {
+    const name = String(d.name || '').trim();
+    const q = encodeURIComponent(name);
+    const car = isCar(d.category);
+    const r = car ? carRange(d) : null;
+    switch (site) {
+      case 'vinted': return 'https://www.vinted.fr/catalog?search_text=' + q;
+      case 'ebay': return 'https://www.ebay.fr/sch/i.html?_nkw=' + q + '&LH_Sold=1&LH_Complete=1';
+      case 'backmarket': return 'https://www.backmarket.fr/fr-fr/search?q=' + q;
+      case 'leboncoin':
+        if (!car) return 'https://www.leboncoin.fr/recherche?text=' + q;
+        return 'https://www.leboncoin.fr/recherche?category=2&text=' + q
+          + (r.hasYear ? '&regdate=' + r.from + '-' + r.to : '')
+          + (r.kmMax ? '&mileage=min-' + r.kmMax : '');
+      case 'autoscout24_fr':
+      case 'autoscout24_de': {
+        const fr = site === 'autoscout24_fr';
+        const mk = parseMake(name);
+        const path = mk ? '/' + mk.slug + (mk.model ? '/' + mk.model : '') : '';
+        return 'https://www.autoscout24.' + (fr ? 'fr' : 'de') + '/lst' + path
+          + '?atype=C&cy=' + (fr ? 'F' : 'D') + '&damaged_listing=exclude&desc=0&sort=standard&ustate=N%2CU'
+          + (r.hasYear ? '&fregfrom=' + r.from + '&fregto=' + r.to : '')
+          + (r.kmMax ? '&kmto=' + r.kmMax : '');
+      }
+      case 'mobilede': {
+        const mk = parseMake(name);
+        return 'https://suchen.mobile.de/fahrzeuge/search.html?isSearchRequest=true&s=Car&vc=Car&dam=false'
+          + (mk && mk.mobileId ? '&ms=' + mk.mobileId + '%3B%3B%3B' : '')
+          + (r.hasYear ? '&fr=' + r.from + '%3A' + r.to : '')
+          + (r.kmMax ? '&ml=%3A' + r.kmMax : '');
+      }
+      default: return '#';
+    }
+  }
 
   // Checklist : group = base | securite | acc ; cats = catégories concernées (toutes si absent)
   const CHECKLIST = [
@@ -88,8 +175,28 @@
     { id: 'acc_chargeur', group: 'acc', label: 'Chargeur' },
     { id: 'acc_boite', group: 'acc', label: "Boîte d'origine" },
     { id: 'acc_cables', group: 'acc', label: 'Câbles' },
+    // Voitures (car: true) ; imp = seulement pour un achat à l'étranger ; notImp = seulement en France
+    { id: 'v_demarrage', car: true, group: 'base', label: 'Démarre bien à froid', hint: 'Moteur froid à ton arrivée (touche le capot) : pas de bruit ni de fumée anormale' },
+    { id: 'v_voyants', car: true, group: 'base', label: 'Aucun voyant allumé', hint: "Les voyants s'allument au contact puis s'éteignent une fois le moteur démarré" },
+    { id: 'v_essai', car: true, group: 'base', label: 'Essai routier fait', hint: 'Embrayage, passage des vitesses, freinage, direction droite, pas de bruit ni de vibration' },
+    { id: 'v_fuites', car: true, group: 'base', label: 'Pas de fuite ni de fumée', hint: "Sous le moteur ; niveau et couleur de l'huile et du liquide de refroidissement" },
+    { id: 'v_carrosserie', car: true, group: 'base', label: 'Carrosserie et châssis sains', hint: 'Rouille, traces de choc, écarts entre les éléments, teintes de peinture différentes' },
+    { id: 'v_pneus', car: true, group: 'base', label: 'Pneus et freins en bon état', hint: 'Usure régulière des pneus, disques non creusés' },
+    { id: 'v_equipements', car: true, group: 'base', label: 'Équipements OK', hint: 'Climatisation, vitres, phares, fermeture centralisée, écran, radio' },
+    { id: 'v_carte_grise', car: true, group: 'securite', critical: true, short: 'la carte grise', label: 'Carte grise au nom du vendeur', hint: "Nom identique à sa pièce d'identité ; numéro de série (VIN) identique à celui gravé sur la voiture" },
+    { id: 'v_non_gage', car: true, notImp: true, group: 'securite', critical: true, short: 'le certificat de non-gage', label: 'Certificat de non-gage (Histovec)', hint: 'Rapport Histovec gratuit, fourni par le vendeur : gage, opposition, vol, sinistres, propriétaires' },
+    { id: 'v_ct', car: true, notImp: true, group: 'securite', critical: true, short: 'le contrôle technique', label: 'Contrôle technique de moins de 6 mois', hint: 'Obligatoire pour vendre une voiture de plus de 4 ans ; lis les défaillances notées' },
+    { id: 'v_km', car: true, group: 'securite', label: 'Kilométrage cohérent', hint: "Compare avec l'historique, le carnet d'entretien, les factures et les anciens contrôles" },
+    { id: 'v_cession', car: true, group: 'securite', label: 'Cession signée', hint: 'En France : certificat de cession (Cerfa 15776) et carte grise barrée « Vendu le… ». À l\'étranger : contrat de vente' },
+    { id: 'v_papiers_origine', car: true, imp: true, group: 'import', critical: true, short: "les papiers d'origine", label: "Papiers d'origine complets", hint: 'En Allemagne : Zulassungsbescheinigung Teil I et Teil II, plus facture ou contrat de vente (Kaufvertrag)' },
+    { id: 'v_coc', car: true, imp: true, group: 'import', label: 'Certificat de conformité (COC)', hint: 'Demandé pour la carte grise française ; sinon à commander au constructeur' },
+    { id: 'v_retour', car: true, imp: true, group: 'import', label: 'Retour organisé', hint: 'Plaques export ou temporaires avec assurance, ou transport sur plateau' },
+    { id: 'v_cout_cg', car: true, imp: true, group: 'import', label: 'Coût de la carte grise française vérifié', hint: 'Taxe régionale et éventuel malus écologique : simulateur sur le site de l\'ANTS. À saisir dans « Papiers »' },
+    { id: 'v_acc_carnet', car: true, group: 'acc', label: "Carnet d'entretien et factures" },
+    { id: 'v_acc_cles', car: true, group: 'acc', label: 'Double des clés' },
   ];
   const CHECK_GROUPS = { base: 'Fonctionnement', securite: 'Sécurité', acc: 'Accessoires inclus' };
+  const CHECK_GROUPS_CAR = { base: 'Mécanique et carrosserie', securite: 'Papiers', import: "Achat à l'étranger", acc: 'Fourni avec' };
 
   const ICONS = {
     acheter: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 12.5l5 5 10-11"/></svg>',
@@ -130,6 +237,9 @@
     const v = Math.round(r * 100);
     return (v < 0 ? '−' : (opts.sign && v > 0 ? '+' : '')) + nf0.format(Math.abs(v)) + NBSP + '%';
   }
+
+  /** « a, b et c » */
+  const joinFr = list => (list.length <= 1 ? list.join('') : list.slice(0, -1).join(', ') + ' et ' + list[list.length - 1]);
 
   const signClass = n => (n > 0.004 ? 'pos' : n < -0.004 ? 'neg' : '');
   const fmtCoef = n => String(C.round(n, 2)).replace('.', ',');
@@ -199,9 +309,19 @@
       negotiationTolerance: 30,
       offerDiscount: 10,
       coefficients: { neuf: 1.15, tres_bon: 1, bon: 0.88, a_reparer: 0.55, hs: 0.3 },
-      fees: { vinted: 0, leboncoin: 0, ebay: 0, backmarket: 10, autre: 0 },
-      sourceDiscount: { manuel: 0, vinted: 10, leboncoin: 10, ebay: 0, ebay_actif: 10, backmarket: 20, autre: 10 },
+      fees: { vinted: 0, leboncoin: 0, ebay: 0, backmarket: 10, autoscout24: 0, mobilede: 0, autre: 0 },
+      sourceDiscount: {
+        manuel: 0, vinted: 10, leboncoin: 10, ebay: 0, ebay_actif: 10, backmarket: 20,
+        autoscout24_fr: 10, autoscout24_de: 10, mobilede: 10, autre: 10,
+      },
       defaultPlatform: 'leboncoin',
+      // Voitures
+      carTargetMultiple: 1.2,
+      carNegotiationTolerance: 15,
+      carYearRange: 2,
+      carKmRange: 50000,
+      carYearPct: 6,
+      carKmPct: 2.5,
     };
   }
 
@@ -256,6 +376,13 @@
       notes: '',
       saveStatus: 'a_acheter',
       lastSite: '',
+      // Voitures
+      year: '',
+      km: '',
+      fuel: '',
+      gearbox: '',
+      import: false,
+      admin: '',
     };
   }
 
@@ -275,11 +402,26 @@
     repair: C.parseNum(d.repair),
     shipping: C.parseNum(d.shipping),
     travel: C.parseNum(d.travel),
+    admin: isCar(d.category) ? C.parseNum(d.admin) : 0,
     comps: d.comps,
     condition: d.condition,
     repairBeforeSale: d.repairBeforeSale,
     platform: d.platform,
+    category: d.category,
+    year: d.year,
+    km: d.km,
   });
+  const fmtKm = km => nf0.format(km) + NBSP + 'km';
+  /** « 2019 · 62 000 km · Essence · Manuelle » (fiche, article du stock ou annonce importée). */
+  function carSpecs(o) {
+    if (!o) return '';
+    const year = o.year || o.y || '';
+    const kmRaw = o.km != null && o.km !== '' ? o.km : o.k;
+    const fuel = o.fuel || o.f;
+    const gear = o.gearbox || o.g;
+    return [year, kmRaw != null && kmRaw !== '' ? fmtKm(C.parseIntLoose(kmRaw)) : '',
+      fuel ? label(FUELS, fuel) : '', gear ? label(GEARBOXES, gear) : ''].filter(Boolean).join(' · ');
+  }
 
   /* ======================================================================
      Navigation par onglets
@@ -330,16 +472,44 @@
 
   function initAnalyseForm() {
     $('#f-category').innerHTML = CATEGORIES.map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
+    $('#f-fuel').innerHTML = FUELS.map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
+    $('#f-gearbox').innerHTML = GEARBOXES.map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
     renderPlatformOptions();
   }
 
+  const platformOptions = (cat, selected) => platformsFor(cat).map(([k, v]) =>
+    `<option value="${k}" ${k === selected ? 'selected' : ''}>${esc(v)} (${fmtCoef(C.parseNum(settings.fees[k]))}${NBSP}%)</option>`).join('');
+
   function renderPlatformOptions() {
-    const opts = PLATFORMS.map(([k, v]) => {
-      const fee = C.parseNum(settings.fees[k]);
-      return `<option value="${k}">${esc(v)} (${fmtCoef(fee)}${NBSP}%)</option>`;
-    }).join('');
-    $('#f-platform').innerHTML = opts;
+    const list = platformsFor(draft.category);
+    if (!list.some(p => p[0] === draft.platform)) {
+      draft.platform = list.some(p => p[0] === settings.defaultPlatform) ? settings.defaultPlatform : 'leboncoin';
+    }
+    $('#f-platform').innerHTML = platformOptions(draft.category, draft.platform);
     $('#f-platform').value = draft.platform;
+  }
+
+  /** Affiche ce qui dépend de la catégorie (voiture ou électronique). */
+  function renderCategoryUI() {
+    const car = isCar(draft.category);
+    $('#vehicleFields').hidden = !car;
+    $('#adminField').hidden = !car;
+    $('#costGrid').classList.toggle('grid3-as2', car);
+    $('#lblRepair').textContent = car ? 'Réparation / entretien' : 'Réparation';
+    $('#lblShipping').textContent = car ? 'Transport' : 'Envoi';
+    $('#costHint').textContent = car
+      ? 'Transport : plateau ou convoyage. Déplacement : train, carburant, péages. Papiers : carte grise, contrôle technique, plaques, certificat de conformité…'
+      : "Réparation : pièces, chargeur, batterie, écran… Envoi : frais pour recevoir l'appareil.";
+    $('#f-name').placeholder = car ? 'ex. Peugeot 208 1.2 PureTech' : 'ex. iPhone 12 128 Go';
+    const kind = car ? 'v' : 'e';
+    const box = $('#searchLinks');
+    if (box.dataset.kind !== kind) {
+      box.dataset.kind = kind;
+      box.innerHTML = SEARCH_SITES[kind].map(([k, v]) =>
+        `<a class="btn btn-secondary" data-site="${k}" target="_blank" rel="noopener">${esc(v)} <span aria-hidden="true">↗</span></a>`).join('');
+    }
+    renderPlatformOptions();
+    updateSearchLinks();
   }
 
   function fillForm() {
@@ -349,9 +519,9 @@
       else el.value = draft[k] == null ? '' : draft[k];
     });
     renderConditionChips();
+    renderCategoryUI();
     renderChecklist();
     renderComps();
-    updateSearchLinks();
     updateEditState();
     renderSaveStatus();
     renderAnalysis();
@@ -381,16 +551,26 @@
   }
 
   function updateSearchLinks() {
-    const q = encodeURIComponent(String(draft.name || '').trim());
+    const hasName = !!String(draft.name || '').trim();
     $$('#searchLinks a').forEach(a => {
-      if (q) {
-        a.href = SEARCH_URLS[a.dataset.site](q);
-        a.removeAttribute('aria-disabled');
-      } else {
-        a.href = SEARCH_URLS[a.dataset.site]('');
-        a.setAttribute('aria-disabled', 'true');
-      }
+      a.href = searchUrl(a.dataset.site, draft);
+      if (hasName) a.removeAttribute('aria-disabled');
+      else a.setAttribute('aria-disabled', 'true');
     });
+    const hint = $('#searchHint');
+    if (isCar(draft.category) && hasName) {
+      const mk = parseMake(draft.name);
+      const parts = [];
+      if (!carRange(draft).hasYear) parts.push("Indique l'année et le kilométrage : les recherches seront filtrées autour de ta voiture.");
+      if (!mk) parts.push('Marque non reconnue : choisis la marque et le modèle sur AutoScout24 et mobile.de.');
+      else if (!mk.mobileId) parts.push('Sur mobile.de, choisis la marque et le modèle sur le site.');
+      else parts.push('mobile.de s\'ouvre sur la marque : choisis le modèle sur le site.');
+      if (mk && !mk.model) parts.push('Sur AutoScout24, choisis le modèle sur le site.');
+      hint.textContent = parts.join(' ');
+      hint.hidden = false;
+    } else {
+      hint.hidden = true;
+    }
   }
 
   /* ---------- Prix comparables ---------- */
@@ -399,19 +579,22 @@
 
   function renderComps() {
     const comps = draft.comps;
-    const values = comps.map(c => C.compValue(c, settings));
+    const target = C.vehicleTarget(draftInput(draft));
+    const values = comps.map(c => C.compValue(c, settings, target));
     const flags = C.detectOutliers(values);
     const n = comps.length;
 
     // Résumé par source
-    const groups = C.sourceSummary(comps, settings);
+    const groups = C.sourceSummary(comps, settings, target);
     $('#sourceSummary').innerHTML = groups.map(g => {
       const disc = C.parseNum(settings.sourceDiscount[g.s]);
       const adj = Math.abs(g.effMedian - g.median) >= 1 ? ` → ${eur(Math.round(g.effMedian))}` : '';
+      const carFix = target && (target.year || target.km != null) && g.s !== 'manuel';
+      const why = [disc ? `décote ${fmtCoef(disc)}${NBSP}%` : '', carFix ? 'année et km corrigés' : ''].filter(Boolean).join(', ');
       return `<div class="src-row">
         <span class="src-badge src-${g.s}">${esc(srcShort(g.s))}</span>
         <span class="src-text"><strong>${g.count} prix ${g.s === 'manuel' ? 'saisi' + (g.count > 1 ? 's' : '') : (g.s === 'ebay' ? 'vendu' + (g.count > 1 ? 's' : '') : '')}</strong>
-          <small>${esc(srcLabel(g.s))} · médiane ${eur(Math.round(g.median))}${adj}${disc && adj ? ` (décote ${fmtCoef(disc)}${NBSP}%)` : ''}</small></span>
+          <small>${esc(srcLabel(g.s))} · médiane ${eur(Math.round(g.median))}${adj}${why && adj ? ` (${why})` : ''}</small></span>
         <button type="button" class="icon-btn" data-remove-source="${g.s}" aria-label="Retirer les prix ${esc(srcLabel(g.s))}">×</button>
       </div>`;
     }).join('');
@@ -421,7 +604,7 @@
     $('#compDetailsSummary').textContent = `Voir les ${n} prix`;
     $('#compList').innerHTML = comps.map((c, i) => {
       const out = flags[i];
-      const tip = [srcLabel(c.s), c.c ? label(CONDITIONS, c.c) : '', c.t].filter(Boolean).join(' · ');
+      const tip = [srcLabel(c.s), c.c ? label(CONDITIONS, c.c) : '', carSpecs(c), c.t].filter(Boolean).join(' · ');
       return `<li class="comp-chip${out ? ' outlier' : ''}" title="${esc(tip)}">
         <span class="v">${eur(c.p)}</span><span class="src-mini">${esc(srcShort(c.s))}</span>${out ? '<small>écarté</small>' : ''}
         <button type="button" class="x" data-remove-comp="${i}" aria-label="Supprimer ${esc(eur(c.p))} (${esc(srcLabel(c.s))})">×</button>
@@ -463,7 +646,19 @@
   let importState = null;
 
   function runImport(text) {
-    const res = Parser.parseListings(text, { query: draft.name, siteHint: draft.lastSite });
+    const car = isCar(draft.category);
+    const r = car ? carRange(draft) : null;
+    const res = Parser.parseListings(text, {
+      query: draft.name,
+      siteHint: draft.lastSite,
+      vehicle: car,
+      year: car && r.hasYear ? C.parseIntLoose(draft.year) : null,
+      km: car && String(draft.km || '').trim() !== '' ? C.parseIntLoose(draft.km) : null,
+      fuel: car ? draft.fuel || null : null,
+      gearbox: car ? draft.gearbox || null : null,
+      yearRange: C.parseNum(settings.carYearRange),
+      kmRange: C.parseNum(settings.carKmRange),
+    });
     if (!res.listings.length) {
       toast("Aucun prix trouvé dans le texte copié. Copie la page de résultats d'annonces.", 4000);
       return false;
@@ -514,12 +709,14 @@
       warn = `<p class="warn-box">Saisis le nom du modèle (en haut) pour que l'app écarte automatiquement les autres modèles.</p>`;
     } else if (!res.relevanceUsed) {
       warn = `<p class="warn-box">Les titres des annonces n'apparaissent pas dans le texte copié : vérifie que la recherche correspond bien à « ${esc(draft.name)} ».</p>`;
+    } else if (res.vehicle && !carRange(draft).hasYear) {
+      warn = `<p class="warn-box">Indique l'année et le kilométrage de la voiture (en haut) : l'app écartera les annonces trop différentes et corrigera les autres prix.</p>`;
     }
     const rows = res.listings.map((l, i) => `
       <label class="import-row${checked[i] ? '' : ' off'}">
         <input type="checkbox" class="box" data-imp="${i}" ${checked[i] ? 'checked' : ''}>
         <span class="t">${esc(l.title || 'Annonce ' + (i + 1))}
-          <small>${[l.cond ? label(CONDITIONS, l.cond) : '', l.reason ? 'écartée : ' + l.reason : ''].filter(Boolean).map(esc).join(' · ')}</small></span>
+          <small>${[l.cond ? label(CONDITIONS, l.cond) : '', res.vehicle ? carSpecs(l) : '', l.reason ? 'écartée : ' + l.reason : ''].filter(Boolean).map(esc).join(' · ')}</small></span>
         <strong>${eur(l.price)}</strong>
       </label>`).join('');
     openSheet(`${sheetHead(srcLabel(source) + ' · ' + res.listings.length + ' annonce' + (res.listings.length > 1 ? 's' : ''))}
@@ -551,7 +748,9 @@
 
   function confirmImport() {
     const { source } = importState;
-    const add = importSelected().map(l => ({ p: l.price, s: source, c: l.cond || null, t: (l.title || '').slice(0, 60) }));
+    const add = importSelected().map(l => C.normalizeComp({
+      p: l.price, s: source, c: l.cond || null, t: (l.title || '').slice(0, 60), y: l.year, k: l.km, f: l.fuel, g: l.gearbox,
+    }));
     let comps = draft.comps.slice();
     if (importState.replace) comps = comps.filter(c => c.s !== source);
     const room = Math.max(0, MAX_COMPS - comps.length);
@@ -568,15 +767,18 @@
   }
 
   /* ---------- Checklist ---------- */
-  const checklistFor = cat => CHECKLIST.filter(c => !c.cats || c.cats.includes(cat));
+  const checklistFor = (cat, imp) => CHECKLIST.filter(c => (isCar(cat)
+    ? c.car && (!c.imp || imp) && !(c.notImp && imp)
+    : !c.car && (!c.cats || c.cats.includes(cat))));
 
   function renderChecklist() {
-    const list = checklistFor(draft.category);
+    const list = checklistFor(draft.category, draft.import);
+    const groups = isCar(draft.category) ? CHECK_GROUPS_CAR : CHECK_GROUPS;
     let html = '';
-    Object.keys(CHECK_GROUPS).forEach(g => {
+    Object.keys(groups).forEach(g => {
       const rows = list.filter(c => c.group === g);
       if (!rows.length) return;
-      html += `<h3 class="check-group">${CHECK_GROUPS[g]}</h3>`;
+      html += `<h3 class="check-group">${groups[g]}</h3>`;
       html += rows.map(c => `
         <label class="check">
           <input type="checkbox" class="box" data-check="${c.id}" ${draft.checklist[c.id] ? 'checked' : ''}>
@@ -588,15 +790,15 @@
     updateCheckCount();
   }
 
-  function checkProgress(category, checklist) {
-    const list = checklistFor(category).filter(c => c.group !== 'acc');
+  function checkProgress(category, checklist, imp) {
+    const list = checklistFor(category, imp).filter(c => c.group !== 'acc');
     const done = list.filter(c => checklist && checklist[c.id]).length;
     const missingCritical = list.filter(c => c.critical && !(checklist && checklist[c.id]));
     return { done, total: list.length, missingCritical };
   }
 
   function updateCheckCount() {
-    const p = checkProgress(draft.category, draft.checklist);
+    const p = checkProgress(draft.category, draft.checklist, draft.import);
     $('#checkCount').textContent = `${p.done}/${p.total}`;
   }
 
@@ -642,10 +844,10 @@
     // Rappel de la checklist sous le verdict
     let checkHtml = '';
     if (a.verdict !== 'passer') {
-      const p = checkProgress(draft.category, draft.checklist);
+      const p = checkProgress(draft.category, draft.checklist, draft.import);
       if (p.missingCritical.length) {
         checkHtml = `<div class="check-status warn">${ICONS.warn}
-          <span>Avant de payer, vérifie ${p.missingCritical.map(c => esc(c.short || c.label)).join(' et ')}.</span></div>`;
+          <span>Avant de payer, vérifie ${esc(joinFr(p.missingCritical.map(c => c.short || c.label)))}.</span></div>`;
       } else if (p.done < p.total) {
         checkHtml = `<div class="check-status">Checklist : ${p.done}/${p.total} points vérifiés.</div>`;
       } else {
@@ -658,13 +860,17 @@
     const removed = a.est.removed;
     const onlyManual = a.sources.every(g => g.s === 'manuel');
     const srcTxt = a.sources.map(g => `${g.count} ${g.s === 'manuel' ? 'saisis' : srcLabel(g.s)}`).join(', ');
+    const carNote = a.target && a.adjusted
+      ? `${a.adjusted} prix ramené${a.adjusted > 1 ? 's' : ''} à ${[a.target.year, a.target.km != null ? fmtKm(a.target.km) : ''].filter(Boolean).join(' et ')} (${fmtCoef(C.parseNum(settings.carYearPct))}${NBSP}% par an, ${fmtCoef(C.parseNum(settings.carKmPct))}${NBSP}% par 10${NBSP}000${NBSP}km)`
+      : '';
     const note = [
       onlyManual
         ? `Médiane des ${a.est.count} prix saisis : ${eur(Math.round(a.est.raw.median))}`
-        : `${a.est.count} prix (${srcTxt}), décote et état des annonces pris en compte : médiane ${eur(Math.round(a.est.raw.median))}`,
+        : `${a.est.count} prix (${srcTxt}), ${isCar(draft.category) ? 'décote prise' : 'décote et état des annonces pris'} en compte : médiane ${eur(Math.round(a.est.raw.median))}`,
+      carNote,
       `état « ${condName} » ×${fmtCoef(a.est.coef)}`,
       removed.length ? `${removed.length} valeur${removed.length > 1 ? 's' : ''} aberrante${removed.length > 1 ? 's' : ''} écartée${removed.length > 1 ? 's' : ''} (${removed.slice(0, 4).map(x => eur(Math.round(x))).join(', ')}${removed.length > 4 ? '…' : ''})` : 'aucune valeur aberrante',
-    ].join(' · ');
+    ].filter(Boolean).join(' · ');
 
     let rows = `
       <div class="row"><span>Prix de revente visé</span><strong>${eur(a.sale)}</strong></div>
@@ -704,11 +910,17 @@
       repair: C.parseNum(d.repair),
       shipping: C.parseNum(d.shipping),
       travel: C.parseNum(d.travel),
+      admin: isCar(d.category) ? C.parseNum(d.admin) : 0,
       comps: d.comps.map(C.normalizeComp),
       platform: d.platform,
       repairBeforeSale: !!d.repairBeforeSale,
       checklist: { ...d.checklist },
       notes: String(d.notes || '').trim(),
+      year: isCar(d.category) && C.parseIntLoose(d.year) > 1900 ? C.parseIntLoose(d.year) : null,
+      km: isCar(d.category) && String(d.km || '').trim() !== '' ? C.parseIntLoose(d.km) : null,
+      fuel: isCar(d.category) ? d.fuel || '' : '',
+      gearbox: isCar(d.category) ? d.gearbox || '' : '',
+      import: isCar(d.category) && !!d.import,
     };
   }
 
@@ -772,6 +984,12 @@
       repairBeforeSale: it.repairBeforeSale !== false,
       checklist: { ...(it.checklist || {}) },
       notes: it.notes || '',
+      admin: numToField(it.admin),
+      year: it.year ? String(it.year) : '',
+      km: it.km != null ? String(it.km) : '',
+      fuel: it.fuel || '',
+      gearbox: it.gearbox || '',
+      import: !!it.import,
     });
     persistDraft(true);
     closeSheet();
@@ -792,8 +1010,10 @@
     const k = el.dataset.field;
     if (!k) return;
     draft[k] = el.type === 'checkbox' ? el.checked : el.value;
-    if (k === 'category') renderChecklist();
+    if (k === 'category') { renderCategoryUI(); renderChecklist(); renderComps(); }
+    if (k === 'import') renderChecklist();
     if (k === 'name') { updateSearchLinks(); updateEditState(); }
+    if (k === 'year' || k === 'km') { updateSearchLinks(); renderComps(); }
     persistDraft();
     renderAnalysis();
   }
@@ -913,7 +1133,7 @@
       return `<li><button type="button" class="item" data-item="${it.id}">
         <span class="item-top"><span class="item-name">${esc(it.name || 'Sans nom')}</span>
           <span class="badge ${it.status}">${esc(label(STATUSES, it.status))}</span></span>
-        <span class="item-meta">${esc(label(CATEGORIES, it.category))} · ${esc(label(CONDITIONS, it.condition))} · ${fmtDate(it.createdAt)}</span>
+        <span class="item-meta">${esc([label(CATEGORIES, it.category), isCar(it.category) ? [it.year, it.km != null ? fmtKm(it.km) : ''].filter(Boolean).join(' · ') : '', label(CONDITIONS, it.condition), fmtDate(it.createdAt)].filter(Boolean).join(' · '))}</span>
         <span class="item-bottom"><span>${s.left}</span>${s.right}</span>
       </button></li>`;
     }).join('');
@@ -977,14 +1197,16 @@
     if (!it) return;
     const cost = C.itemCost(it);
     const a = C.itemEstimate(it, settings);
-    const p = checkProgress(it.category, it.checklist);
+    const p = checkProgress(it.category, it.checklist, it.import);
     const sold = it.status === 'vendu' && it.sale;
     const paid = it.paidPrice != null;
 
     let rows = `
       <div class="row"><span>Prix demandé</span><strong>${eur(C.parseNum(it.price))}</strong></div>
       ${paid ? `<div class="row"><span>Prix payé<small>le ${fmtDate(it.purchaseDate)}</small></span><strong>${eur(C.parseNum(it.paidPrice))}</strong></div>` : ''}
-      <div class="row"><span>Frais annexes<small>Réparation ${eur(C.parseNum(it.repair))} · envoi ${eur(C.parseNum(it.shipping))} · déplacement ${eur(C.parseNum(it.travel))}</small></span><strong>${eur(C.extrasOf(it))}</strong></div>
+      <div class="row"><span>Frais annexes<small>${isCar(it.category)
+        ? `Réparation ${eur(C.parseNum(it.repair))} · transport ${eur(C.parseNum(it.shipping))} · déplacement ${eur(C.parseNum(it.travel))} · papiers ${eur(C.parseNum(it.admin))}`
+        : `Réparation ${eur(C.parseNum(it.repair))} · envoi ${eur(C.parseNum(it.shipping))} · déplacement ${eur(C.parseNum(it.travel))}`}</small></span><strong>${eur(C.extrasOf(it))}</strong></div>
       <div class="row"><span>Coût total</span><strong>${eur(cost)}</strong></div>`;
 
     if (sold) {
@@ -1007,7 +1229,7 @@
 
     openSheet(`${sheetHead(it.name || 'Article')}
       <div class="sheet-body">
-        <p class="meta">${esc(label(CATEGORIES, it.category))} · ${esc(label(CONDITIONS, it.condition))} · ajouté le ${fmtDate(it.createdAt)}</p>
+        <p class="meta">${esc([label(CATEGORIES, it.category), isCar(it.category) ? carSpecs(it) : '', label(CONDITIONS, it.condition)].filter(Boolean).join(' · '))} · ajouté le ${fmtDate(it.createdAt)}</p>
         <span class="label" id="stLabel">Statut</span>
         <div class="seg seg-4" role="radiogroup" aria-labelledby="stLabel">
           ${STATUSES.map(([k, v]) => `<button type="button" role="radio" data-set-status="${k}" data-id="${it.id}" aria-checked="${it.status === k}">${esc(v)}</button>`).join('')}
@@ -1076,7 +1298,7 @@
         </label>
         <label class="field">
           <span class="label">Plateforme</span>
-          <select name="platform">${PLATFORMS.map(([k, v]) => `<option value="${k}" ${k === platform ? 'selected' : ''}>${esc(v)} (${fmtCoef(C.parseNum(settings.fees[k]))}${NBSP}%)</option>`).join('')}</select>
+          <select name="platform">${platformOptions(it.category, platform)}</select>
         </label>
         <div class="grid3" style="grid-template-columns:1fr 1fr">
           <label class="field">
@@ -1288,7 +1510,8 @@
   function initSettingsForm() {
     $('#coefRows').innerHTML = CONDITIONS.map(([k, v]) => settingRow('coefficients.' + k, v, '×')).join('');
     $('#feeRows').innerHTML = PLATFORMS.map(([k, v]) => settingRow('fees.' + k, v, '%')).join('');
-    $('#discRows').innerHTML = SOURCES.filter(([k]) => k !== 'manuel').map(([k, v]) => settingRow('sourceDiscount.' + k, v, '%')).join('');
+    $('#discRows').innerHTML = SOURCES.filter(([k]) => k !== 'manuel' && !CAR_SOURCES.includes(k)).map(([k, v]) => settingRow('sourceDiscount.' + k, v, '%')).join('');
+    $('#carDiscRows').innerHTML = SOURCES.filter(([k]) => CAR_SOURCES.includes(k)).map(([k, v]) => settingRow('sourceDiscount.' + k, 'Décote ' + v, '%')).join('');
     $('#defaultPlatform').innerHTML = PLATFORMS.map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
     $('#version').textContent = 'Version ' + APP_VERSION + ' · données stockées uniquement sur cet appareil';
   }
@@ -1303,6 +1526,8 @@
   const LIMITS = {
     startCapital: [0, 1e7], loan: [0, 1e7], goal: [0, 1e7],
     targetMultiple: [1, 10], negotiationTolerance: [0, 100], offerDiscount: [0, 50],
+    carTargetMultiple: [1, 10], carNegotiationTolerance: [0, 100], carYearRange: [0, 30], carKmRange: [0, 1000000],
+    carYearPct: [0, 30], carKmPct: [0, 20],
   };
   const limitsFor = path => LIMITS[path] || (path.startsWith('coefficients.') ? [0, 3] : path.startsWith('sourceDiscount.') ? [0, 90] : [0, 100]);
 
@@ -1334,6 +1559,7 @@
     renderPlatformOptions();
     renderSettings();
     renderComps();
+    updateSearchLinks();
     renderAnalysis();
   }
 
@@ -1375,8 +1601,8 @@
 
   function exportCSV() {
     if (!items.length) { toast('Aucun article à exporter'); return; }
-    const head = ['Ajouté le', 'Nom', 'Catégorie', 'État', 'Statut', 'Prix demandé', 'Prix payé', 'Date achat',
-      'Réparation', 'Envoi', 'Déplacement', 'Coût total', 'Revente estimée', 'Plateforme',
+    const head = ['Ajouté le', 'Nom', 'Catégorie', 'Année', 'Kilométrage', 'Carburant', 'Boîte', 'État', 'Statut', 'Prix demandé', 'Prix payé', 'Date achat',
+      'Réparation', 'Envoi / transport', 'Déplacement', 'Papiers', 'Coût total', 'Revente estimée', 'Plateforme',
       'Prix de vente', 'Frais plateforme', 'Envoi vente', 'Date vente', 'Bénéfice', 'Type de bénéfice',
       'Marge %', 'ROI %', 'Comparables', 'Checklist', 'Notes'];
     const rows = items.slice().sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt))).map(it => {
@@ -1385,11 +1611,13 @@
       const sold = it.status === 'vendu' && it.sale;
       const profit = sold ? C.realProfit(it) : (a.enoughComps ? a.profit : null);
       const salePrice = sold ? C.parseNum(it.sale.price) : (a.enoughComps ? a.sale : null);
-      const p = checkProgress(it.category, it.checklist);
+      const p = checkProgress(it.category, it.checklist, it.import);
       return [
-        String(it.createdAt || '').slice(0, 10), it.name, label(CATEGORIES, it.category), label(CONDITIONS, it.condition),
+        String(it.createdAt || '').slice(0, 10), it.name, label(CATEGORIES, it.category),
+        it.year || null, it.km != null ? it.km : null, it.fuel ? label(FUELS, it.fuel) : '', it.gearbox ? label(GEARBOXES, it.gearbox) : '',
+        label(CONDITIONS, it.condition),
         label(STATUSES, it.status), C.parseNum(it.price), it.paidPrice != null ? C.parseNum(it.paidPrice) : null, it.purchaseDate || '',
-        C.parseNum(it.repair), C.parseNum(it.shipping), C.parseNum(it.travel), cost, a.enoughComps ? a.sale : null,
+        C.parseNum(it.repair), C.parseNum(it.shipping), C.parseNum(it.travel), C.parseNum(it.admin), cost, a.enoughComps ? a.sale : null,
         label(PLATFORMS, sold ? it.sale.platform : it.platform),
         sold ? C.parseNum(it.sale.price) : null, sold ? C.parseNum(it.sale.fee) : null, sold ? C.parseNum(it.sale.shipping) : null, sold ? it.sale.date : '',
         profit, sold ? 'réel' : (profit != null ? 'estimé' : ''),

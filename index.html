@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Revente – Achat-revente d'électronique</title>
-  <meta name="description" content="Analyse d'achat, suivi de stock et budget pour l'achat-revente d'appareils électroniques d'occasion.">
+  <title>Revente – Achat-revente d'occasion</title>
+  <meta name="description" content="Analyse d'achat, suivi de stock et budget pour l'achat-revente d'électronique et de voitures d'occasion.">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
@@ -54,7 +54,40 @@
         </label>
         <div class="field" role="group" aria-labelledby="condLabel">
           <span class="label" id="condLabel">État</span>
-          <div class="chips" id="f-condition" role="radiogroup" aria-labelledby="condLabel"></div>
+          <div class="chips" id="f-condition" role="radiogroup" aria-labelledby="condLabel">
+            <button type="button" class="chip" role="radio" data-cond="neuf" aria-checked="false">Neuf</button>
+            <button type="button" class="chip" role="radio" data-cond="tres_bon" aria-checked="true">Très bon</button>
+            <button type="button" class="chip" role="radio" data-cond="bon" aria-checked="false">Bon</button>
+            <button type="button" class="chip" role="radio" data-cond="a_reparer" aria-checked="false">À réparer</button>
+            <button type="button" class="chip" role="radio" data-cond="hs" aria-checked="false">HS</button>
+          </div>
+        </div>
+        <div id="vehicleFields" hidden>
+          <div class="grid2">
+            <label class="field">
+              <span class="label">Année</span>
+              <input id="f-year" data-field="year" type="text" inputmode="numeric" maxlength="4" placeholder="ex. 2019" autocomplete="off" enterkeyhint="done">
+            </label>
+            <label class="field">
+              <span class="label">Kilométrage</span>
+              <span class="money"><input id="f-km" data-field="km" type="text" inputmode="numeric" placeholder="ex. 85000" autocomplete="off" enterkeyhint="done"><span class="unit">km</span></span>
+            </label>
+            <label class="field">
+              <span class="label">Carburant</span>
+              <select id="f-fuel" data-field="fuel"></select>
+            </label>
+            <label class="field">
+              <span class="label">Boîte</span>
+              <select id="f-gearbox" data-field="gearbox"></select>
+            </label>
+          </div>
+          <label class="switch-row">
+            <span>
+              <strong>Achat à l'étranger (import)</strong>
+              <small>Ajoute les papiers d'import à la checklist</small>
+            </span>
+            <input type="checkbox" class="switch" id="f-import" data-field="import">
+          </label>
         </div>
         <label class="switch-row" id="repairRow" hidden>
           <span>
@@ -74,33 +107,38 @@
             <span class="unit">€</span>
           </span>
         </label>
-        <div class="grid3">
+        <div class="grid3" id="costGrid">
           <label class="field">
-            <span class="label">Réparation</span>
+            <span class="label" id="lblRepair">Réparation</span>
             <span class="money"><input id="f-repair" data-field="repair" data-num type="text" inputmode="decimal" placeholder="0" autocomplete="off"><span class="unit">€</span></span>
           </label>
           <label class="field">
-            <span class="label">Envoi</span>
+            <span class="label" id="lblShipping">Envoi</span>
             <span class="money"><input id="f-shipping" data-field="shipping" data-num type="text" inputmode="decimal" placeholder="0" autocomplete="off"><span class="unit">€</span></span>
           </label>
           <label class="field">
-            <span class="label">Déplacement</span>
+            <span class="label" id="lblTravel">Déplacement</span>
             <span class="money"><input id="f-travel" data-field="travel" data-num type="text" inputmode="decimal" placeholder="0" autocomplete="off"><span class="unit">€</span></span>
           </label>
+          <label class="field" id="adminField" hidden>
+            <span class="label">Papiers</span>
+            <span class="money"><input id="f-admin" data-field="admin" data-num type="text" inputmode="decimal" placeholder="0" autocomplete="off"><span class="unit">€</span></span>
+          </label>
         </div>
-        <p class="hint">Réparation : pièces, chargeur, batterie, écran… Envoi : frais pour recevoir l'appareil.</p>
+        <p class="hint" id="costHint">Réparation : pièces, chargeur, batterie, écran… Envoi : frais pour recevoir l'appareil.</p>
         <div class="total-row"><span>Coût total</span><strong id="costTotal">0 €</strong></div>
       </div>
 
       <div class="card" id="compsCard">
         <h2 class="card-title">Prix du marché <span class="count" id="compCount">0 prix</span></h2>
         <p class="step"><span class="step-n">1</span><span>Ouvre la recherche du modèle</span></p>
-        <div class="search-grid" id="searchLinks">
+        <div class="search-grid" id="searchLinks" data-kind="e">
           <a class="btn btn-secondary" data-site="vinted" target="_blank" rel="noopener">Vinted <span aria-hidden="true">↗</span></a>
           <a class="btn btn-secondary" data-site="leboncoin" target="_blank" rel="noopener">Leboncoin <span aria-hidden="true">↗</span></a>
           <a class="btn btn-secondary" data-site="ebay" target="_blank" rel="noopener">eBay vendus <span aria-hidden="true">↗</span></a>
           <a class="btn btn-secondary" data-site="backmarket" target="_blank" rel="noopener">Back Market <span aria-hidden="true">↗</span></a>
         </div>
+        <p class="hint search-hint" id="searchHint" hidden></p>
         <p class="step"><span class="step-n">2</span><span>Copie la page de résultats (raccourci « Copier les annonces » ou sélection du texte)</span></p>
         <p class="step"><span class="step-n">3</span><span>Reviens ici : l'app trie les annonces et calcule le prix de revente</span></p>
         <button type="button" class="btn btn-primary btn-lg" id="pasteBtn">
@@ -121,6 +159,7 @@
             <p><strong>Sans raccourci</strong> : appui long sur le premier mot de la liste, fais glisser la poignée jusqu'en bas des annonces, puis <strong>Copier</strong>.</p>
             <p>Fais défiler la page avant de copier pour charger plus d'annonces. Si la page s'ouvre dans une fenêtre intégrée, touche l'icône Safari pour l'ouvrir dans Safari.</p>
             <p><strong>eBay vendus</strong> donne de vrais prix de vente (le plus fiable). Vinted et Leboncoin montrent des prix demandés : une décote est appliquée (Réglages).</p>
+            <p><strong>Voitures</strong> : AutoScout24 et mobile.de affichent surtout des prix de garages (avec garantie), eux aussi décotés. Indique l'année et le kilométrage : l'app écarte les annonces trop différentes et corrige les autres.</p>
           </div>
         </details>
         <div class="sources" id="sourceSummary"></div>
@@ -257,6 +296,36 @@
         <p class="hint">Pourcentage prélevé sur ton prix de vente. En tant que particulier, Vinted, Leboncoin et eBay font payer l'acheteur (0 % pour toi) ; Back Market est réservé aux pros. Vérifie si tu passes en statut pro.</p>
       </div>
 
+      <div class="card" id="carSettings">
+        <h2 class="card-title">Voitures</h2>
+        <label class="set-row">
+          <span>Marge cible<small>Revenu net ÷ coût total</small></span>
+          <span class="money"><input data-setting="carTargetMultiple" type="text" inputmode="decimal" autocomplete="off"><span class="unit">×</span></span>
+        </label>
+        <label class="set-row">
+          <span>Négociable jusqu'à<small>Au-dessus de ton prix max</small></span>
+          <span class="money"><input data-setting="carNegotiationTolerance" type="text" inputmode="decimal" autocomplete="off"><span class="unit">%</span></span>
+        </label>
+        <label class="set-row">
+          <span>Écart d'année accepté<small>Annonces plus anciennes ou récentes écartées</small></span>
+          <span class="money unit-wide"><input data-setting="carYearRange" type="text" inputmode="decimal" autocomplete="off"><span class="unit">ans</span></span>
+        </label>
+        <label class="set-row">
+          <span>Écart de kilométrage accepté</span>
+          <span class="money money-wide unit-wide"><input data-setting="carKmRange" type="text" inputmode="numeric" autocomplete="off"><span class="unit">km</span></span>
+        </label>
+        <label class="set-row">
+          <span>Correction par année<small>Valeur perdue chaque année</small></span>
+          <span class="money"><input data-setting="carYearPct" type="text" inputmode="decimal" autocomplete="off"><span class="unit">%</span></span>
+        </label>
+        <label class="set-row">
+          <span>Correction par 10 000 km</span>
+          <span class="money"><input data-setting="carKmPct" type="text" inputmode="decimal" autocomplete="off"><span class="unit">%</span></span>
+        </label>
+        <div id="carDiscRows"></div>
+        <p class="hint">Une voiture se revend rarement le double de son prix : la marge cible est plus basse que pour l'électronique (×1,2 = 20 % de plus que le coût total). Les prix des annonces sont ramenés à l'année et au kilométrage de ta voiture. AutoScout24 et mobile.de affichent surtout des prix de garages, avec garantie : la décote les rapproche d'une vente entre particuliers. Les prix allemands sont souvent plus bas qu'en France.</p>
+      </div>
+
       <div class="card">
         <h2 class="card-title">Décote par source</h2>
         <div id="discRows"></div>
@@ -270,8 +339,16 @@
           <li>Ouvre l'app <strong>Raccourcis</strong>, touche <strong>+</strong> et nomme le raccourci <strong>Copier les annonces</strong>.</li>
           <li>Ajoute l'action <strong>Exécuter JavaScript sur la page web</strong> (cherche « JavaScript ») et remplace tout son code par :</li>
         </ol>
-        <pre class="code" id="shortcutCode">completion(location.href + "\n" + document.body.innerText);</pre>
+        <pre class="code" id="shortcutCode">var t = document.body.innerText;
+if (/autoscout24|mobile\.de/.test(location.hostname)) {
+  var a = [].slice.call(document.querySelectorAll("article")).filter(function (e) {
+    return /€/.test(e.innerText) &amp;&amp; !e.querySelector("article");
+  });
+  if (a.length &gt; 2) t = a.map(function (e) { return e.innerText; }).join("\n----\n");
+}
+completion(location.href + "\n" + t);</pre>
         <button type="button" class="btn btn-secondary btn-lg" data-action="copy-code">Copier ce code</button>
+        <p class="hint">Tu as déjà créé le raccourci avec l'ancien code ? Il fonctionne toujours, mais remplace-le par celui-ci : le tri est plus fiable sur AutoScout24 et mobile.de.</p>
         <ol class="steps" start="3">
           <li>Ajoute l'action <strong>Copier dans le presse-papiers</strong>.</li>
           <li>Dans les détails du raccourci (ⓘ), vérifie que <strong>Afficher dans la feuille de partage</strong> est activé.</li>
@@ -309,7 +386,7 @@
         <p class="hint">L'app s'ouvre alors en plein écran et fonctionne hors ligne.</p>
       </div>
 
-      <p class="version" id="version">Version 1.1.0</p>
+      <p class="version" id="version">Version 1.2.0</p>
     </section>
   </main>
 

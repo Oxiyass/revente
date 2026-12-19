@@ -35,6 +35,13 @@
       .filter(n => n > 0);
   }
 
+  /** Kilométrage ou année : chiffres uniquement (« 85 000 », « 85.000 km » -> 85000). */
+  function parseIntLoose(v) {
+    if (typeof v === 'number') return Number.isFinite(v) ? Math.round(v) : 0;
+    const d = String(v == null ? '' : v).replace(/\D/g, '');
+    return d ? parseInt(d.slice(0, 9), 10) : 0;
+  }
+
   const round = (n, d = 0) => {
     const f = Math.pow(10, d);
     return Math.round(n * f) / f;
@@ -123,32 +130,67 @@
   function normalizeComp(c) {
     if (typeof c === 'number' || typeof c === 'string') return { p: parseNum(c), s: 'manuel', c: null, t: '' };
     c = c || {};
-    return { p: parseNum(c.p), s: c.s || 'manuel', c: c.c || null, t: c.t || '' };
+    const out = { p: parseNum(c.p), s: c.s || 'manuel', c: c.c || null, t: c.t || '' };
+    // Voitures : année (y), kilométrage (k), carburant (f), boîte (g) de l'annonce
+    if (parseIntLoose(c.y) > 1900) out.y = parseIntLoose(c.y);
+    if (c.k != null && c.k !== '' && parseIntLoose(c.k) >= 0) out.k = parseIntLoose(c.k);
+    if (c.f) out.f = String(c.f);
+    if (c.g) out.g = String(c.g);
+    return out;
+  }
+
+  const MAX_VEHICLE_ADJ = 0.35; // correction année + kilométrage plafonnée à ±35 %
+
+  /**
+   * Voitures : correction du prix d'une annonce pour la ramener à l'année et au
+   * kilométrage de la voiture analysée. Renvoie la variation (ex. 0.08 = +8 %).
+   */
+  function vehicleAdjust(comp, settings, target) {
+    if (!target) return 0;
+    const c = normalizeComp(comp);
+    let adj = 0;
+    if (target.year && c.y) adj += (target.year - c.y) * parseNum(settings.carYearPct) / 100;
+    if (target.km != null && c.k != null) adj += (c.k - target.km) / 10000 * parseNum(settings.carKmPct) / 100;
+    return Math.max(-MAX_VEHICLE_ADJ, Math.min(MAX_VEHICLE_ADJ, adj));
+  }
+
+  /** Année et kilométrage de la voiture analysée (null si ce n'est pas une voiture). */
+  function vehicleTarget(input) {
+    if (!input || input.category !== 'voiture') return null;
+    const year = parseIntLoose(input.year);
+    const kmRaw = input.km;
+    const hasKm = kmRaw != null && String(kmRaw).trim() !== '';
+    return {
+      year: year >= 1950 && year <= 2100 ? year : null,
+      km: hasKm ? parseIntLoose(kmRaw) : null,
+    };
   }
 
   /**
    * Prix « équivalent vendu, en très bon état » d'un comparable :
    *  - décote des prix demandés (annonces en cours, reconditionné pro…) ;
-   *  - ramené à l'état de référence si l'état de l'annonce est connu.
+   *  - ramené à l'état de référence si l'état de l'annonce est connu ;
+   *  - voitures : ramené à l'année et au kilométrage de la voiture analysée.
    */
-  function compValue(comp, settings) {
+  function compValue(comp, settings, target) {
     const c = normalizeComp(comp);
     const disc = parseNum((settings.sourceDiscount || {})[c.s]);
     let v = c.p * (1 - Math.min(90, Math.max(0, disc)) / 100);
     const coefs = settings.coefficients || {};
     const ref = parseNum(coefs.tres_bon) || 1;
     if (c.c && parseNum(coefs[c.c]) > 0) v = v * ref / parseNum(coefs[c.c]);
+    v *= 1 + vehicleAdjust(c, settings, target);
     return round(v, 2);
   }
 
   /** Résumé par source : nombre, médiane affichée, médiane retenue. */
-  function sourceSummary(comps, settings) {
+  function sourceSummary(comps, settings, target) {
     const groups = {};
     (comps || []).map(normalizeComp).forEach(c => {
       if (!(c.p > 0)) return;
       (groups[c.s] = groups[c.s] || { s: c.s, raw: [], eff: [] });
       groups[c.s].raw.push(c.p);
-      groups[c.s].eff.push(compValue(c, settings));
+      groups[c.s].eff.push(compValue(c, settings, target));
     });
     return Object.values(groups).map(g => ({
       s: g.s,
@@ -158,11 +200,25 @@
     }));
   }
 
-  /** Arrondi « commercial » vers le bas : au multiple de 5 € au-delà de 50 €. */
+  /** Arrondi « commercial » vers le bas : 5 € au-delà de 50 €, 50 € au-delà de 2 000 €, 100 € au-delà de 10 000 €. */
   function niceFloor(x) {
     if (!(x > 0)) return 0;
+    if (x >= 10000) return Math.floor(x / 100) * 100;
+    if (x >= 2000) return Math.floor(x / 50) * 50;
     if (x >= 50) return Math.max(5, Math.floor(x / 5) * 5);
     return Math.max(1, Math.floor(x));
+  }
+
+  /** Règles d'achat : les voitures ont leur propre marge cible et marge de négociation. */
+  function buyRules(input, settings) {
+    const car = input && input.category === 'voiture';
+    const multRaw = parseNum(car ? settings.carTargetMultiple : settings.targetMultiple);
+    const tolRaw = car ? settings.carNegotiationTolerance : settings.negotiationTolerance;
+    return {
+      mult: multRaw >= 1 ? multRaw : (car ? 1.2 : 2),
+      tol: Math.max(0, parseNum(tolRaw)) / 100,
+      disc: Math.min(0.9, Math.max(0, parseNum(settings.offerDiscount) / 100)),
+    };
   }
 
   /** État retenu pour la revente (un appareil réparé se revend en « bon » état). */
@@ -173,30 +229,32 @@
 
   /**
    * Analyse complète d'une fiche produit.
-   * input : { price, repair, shipping, travel, comps, condition, repairBeforeSale, platform }
-   * settings : { coefficients, fees, targetMultiple, negotiationTolerance, offerDiscount }
+   * input : { price, repair, shipping, travel, admin, comps, condition, repairBeforeSale, platform,
+   *           category, year, km }
+   * settings : { coefficients, fees, targetMultiple, negotiationTolerance, offerDiscount, car… }
    */
   function analyze(input, settings) {
     const asking = parseNum(input.price);
-    const extras = parseNum(input.repair) + parseNum(input.shipping) + parseNum(input.travel);
+    const extras = extrasOf(input);
     const cost = asking + extras;
     const cond = resaleCondition(input);
     const coefs = settings.coefficients || {};
     const coef = coefs[cond] != null ? parseNum(coefs[cond]) : 1;
-    const est = estimate((input.comps || []).map(c => compValue(c, settings)), coef);
+    const target = vehicleTarget(input);
+    const comps = (input.comps || []).map(normalizeComp);
+    const est = estimate(comps.map(c => compValue(c, settings, target)), coef);
     const feePct = parseNum((settings.fees || {})[input.platform]) / 100;
+    const adjusted = target ? comps.filter(c => Math.abs(vehicleAdjust(c, settings, target)) >= 0.005).length : 0;
 
     const res = {
-      asking, extras, cost, resaleCondition: cond, est, feePct,
-      sources: sourceSummary(input.comps, settings),
+      asking, extras, cost, resaleCondition: cond, est, feePct, target, adjusted,
+      sources: sourceSummary(comps, settings, target),
       enoughComps: est.count >= 3,
       verdict: 'incomplet',
     };
     if (!res.enoughComps) return res;
 
-    const mult = parseNum(settings.targetMultiple) >= 1 ? parseNum(settings.targetMultiple) : 2;
-    const tol = Math.max(0, parseNum(settings.negotiationTolerance)) / 100;
-    const disc = Math.min(0.9, Math.max(0, parseNum(settings.offerDiscount) / 100));
+    const { mult, tol, disc } = buyRules(input, settings);
 
     res.sale = est.median;
     res.platformFee = round(res.sale * feePct, 2);
@@ -227,7 +285,10 @@
 
   /* ---------- Articles du stock ---------- */
 
-  const extrasOf = it => parseNum(it.repair) + parseNum(it.shipping) + parseNum(it.travel);
+  /** Frais annexes : réparation + envoi / transport + déplacement + papiers (voitures). */
+  function extrasOf(it) {
+    return parseNum(it.repair) + parseNum(it.shipping) + parseNum(it.travel) + parseNum(it.admin);
+  }
 
   /** Prix réellement payé (ou, à défaut, prix demandé). */
   const paidOf = it => (it.paidPrice != null && it.paidPrice !== '' ? parseNum(it.paidPrice) : parseNum(it.price));
@@ -322,8 +383,8 @@
   }
 
   return {
-    parseNum, parseList, round, quantile, median, detectOutliers, estimate, niceFloor,
-    normalizeComp, compValue, sourceSummary,
+    parseNum, parseIntLoose, parseList, round, quantile, median, detectOutliers, estimate, niceFloor,
+    normalizeComp, compValue, sourceSummary, vehicleAdjust, vehicleTarget, buyRules,
     resaleCondition, analyze, paidOf, extrasOf, itemCost, itemEstimate, saleNet, realProfit,
     daysBetween, dashboard, toCSV, csvCell, BOUGHT, IN_STOCK,
   };
