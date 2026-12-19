@@ -2,7 +2,7 @@
   "id": "./",
   "name": "Revente – Achat-revente d'occasion",
   "short_name": "Revente",
-  "description": "Analyse d'achat, sélection de bonnes affaires, suivi de stock et budget pour l'achat-revente d'électronique et de voitures d'occasion.",
+  "description": "Analyse d'achat, bonnes affaires envoyées automatiquement par e-mail, suivi de stock et budget pour l'achat-revente d'électronique et de voitures d'occasion.",
   "lang": "fr",
   "dir": "ltr",
   "start_url": "./",

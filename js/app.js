@@ -5,7 +5,7 @@
   'use strict';
 
   const C = window.Calc;
-  const APP_VERSION = '1.3.0';
+  const APP_VERSION = '1.4.0';
 
   /* ======================================================================
      Constantes
@@ -16,6 +16,7 @@
     draft: 'revente.draft.v1',
     tab: 'revente.tab.v1',
     deals: 'revente.deals.v1',
+    robot: 'revente.robot.v1',
   };
 
   const CATEGORIES = [
@@ -1212,6 +1213,7 @@
   }
 
   let dealFormOpen = false;
+  let manualOpen = false; // formulaire « à la main » quand la liste est vide (le robot passe d'abord)
   let deckFront = null;   // annonce remise en tête après « annuler »
   let deciding = false;
   let poolRev = 0;
@@ -1478,8 +1480,14 @@
     poolRev++;
     saveDeals(true);
     dealFormOpen = false;
+    manualOpen = true;
     renderDeals();
     $('#d-name').focus();
+  });
+  $('#dealManualBtn').addEventListener('click', () => {
+    manualOpen = true;
+    renderDeals();
+    $('#dealForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
   $('#dealFilter').addEventListener('click', e => {
     const b = e.target.closest('[data-deal-filter]');
@@ -1492,8 +1500,10 @@
   /* ---------- Affichage ---------- */
   function renderDeals() {
     const has = deals.pool.length > 0;
-    const formOpen = !has || dealFormOpen;
+    const formOpen = has ? dealFormOpen : manualOpen;
     $('#dealForm').hidden = !formOpen;
+    $('#dealManualBtn').hidden = has || manualOpen;
+    renderRobot();
     $('#dealSummary').hidden = !has;
     $('#dealDeckWrap').hidden = !has;
     $('#dealReset').hidden = !has;
@@ -1819,6 +1829,135 @@
   });
 
   /* ======================================================================
+     ROBOT AUTOMATIQUE (Google Apps Script, dans le compte Google de l'utilisateur)
+     ====================================================================== */
+  const ROBOT_FILE = 'robot/robot-revente.js';
+  let robotState = load(KEYS.robot, { installed: false });
+  let robotCode = null;
+  let robotLoading = null;
+
+  function loadRobotCode() {
+    if (robotCode) return Promise.resolve(robotCode);
+    if (!robotLoading) {
+      robotLoading = fetch(ROBOT_FILE)
+        .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+        .then(t => {
+          if (!/function installer\(/.test(t)) throw new Error('fichier inattendu');
+          robotCode = t;
+          return t;
+        })
+        .catch(err => { robotLoading = null; throw err; });
+    }
+    return robotLoading;
+  }
+
+  function renderRobot() {
+    const has = deals.pool.length > 0;
+    const inst = !!robotState.installed;
+    $('#robotCard').hidden = has;
+    $('#robotMini').hidden = !has || inst;
+    $('#robotExample').hidden = inst;
+    $('#robotTitle').textContent = inst ? 'Robot installé' : 'Bonnes affaires par e-mail';
+    $('#robotSub').textContent = inst
+      ? "Il lit tes alertes toutes les 10 minutes et t'envoie les bonnes affaires par e-mail. Tes recherches se règlent dans ta feuille Google « Robot Revente »."
+      : "Un robot gratuit lit tes alertes Leboncoin toutes les 10 minutes et t'envoie seulement les bonnes affaires à retirer en main propre.";
+    const btn = $('#robotGuideBtn');
+    btn.textContent = inst ? 'Guide et mise à jour du robot' : 'Installer le robot (5 min, gratuit)';
+    btn.className = 'btn btn-lg ' + (inst ? 'btn-secondary' : 'btn-primary');
+  }
+
+  function robotGuideHTML() {
+    const inst = !!robotState.installed;
+    const step = (n, title, body) => `<li class="rg-step"><span class="step-n">${n}</span><div class="rg-body"><p class="rg-title">${title}</p>${body}</div></li>`;
+    return sheetHead('Robot automatique') + `<div class="sheet-body robot-guide">
+      <p class="rg-intro">Le robot tourne gratuitement dans <strong>ton compte Google</strong>. Toutes les 10 minutes, il lit les alertes que Leboncoin t'envoie par e-mail, compare chaque nouvelle annonce aux prix du marché et ne t'envoie que les bonnes affaires, avec le prix d'achat, la revente, le bénéfice, la marge et le prix à proposer.</p>
+      <ol class="rg-steps">
+        ${step(1, 'Crée tes alertes Leboncoin', `<p>Dans Leboncoin, cherche le modèle, choisis <strong>ta ville et un rayon</strong> (pour acheter en main propre), puis <strong>Sauvegarder la recherche</strong>. Dans Mes recherches, active les alertes <strong>par e-mail</strong>, à la fréquence la plus rapide proposée.</p>
+          <p>Voitures : fais de même sur AutoScout24 ou mobile.de (recherche enregistrée). Les e-mails doivent arriver sur ton adresse <strong>Gmail</strong>.</p>`)}
+        ${step(2, 'Copie le code du robot', `<button type="button" class="btn btn-primary btn-lg" data-sheet="robot-copy" id="robotCopyBtn">Copier le code du robot</button>
+          <div class="rg-fallback" id="robotCopyFallback" hidden>
+            <label class="field"><span class="label">Copie automatique refusée : touche le cadre, « Tout sélectionner », puis « Copier »</span>
+            <textarea id="robotCodeArea" rows="4" readonly spellcheck="false"></textarea></label>
+          </div>`)}
+        ${step(3, 'Colle-le dans Google Apps Script', `<a class="btn btn-secondary btn-lg" href="https://script.google.com/home" target="_blank" rel="noopener noreferrer">Ouvrir Google Apps Script <span aria-hidden="true">↗</span></a>
+          <p>Plus simple sur ordinateur. Sur iPhone : dans Safari, touche <strong>aA › Version ordinateur</strong>.</p>
+          <p>Touche <strong>Nouveau projet</strong>, efface le texte déjà présent, colle le code, puis <strong>Enregistrer</strong> (icône disquette).</p>`)}
+        ${step(4, 'Lance l\'installation', `<p>En haut, choisis la fonction <strong>installer</strong>, puis <strong>Exécuter</strong>. Google demande ton accord :</p>
+          <p class="rg-path">Examiner les autorisations › ton compte › Paramètres avancés › Accéder à « Projet sans titre » (non sécurisé) › Autoriser</p>
+          <p>Si des cases apparaissent, coche <strong>Tout sélectionner</strong>. Cet avertissement s'affiche pour tout script personnel : le code ne tourne que dans ton compte et ne lit que les e-mails de Leboncoin, Vinted, AutoScout24 et mobile.de.</p>`)}
+        ${step(5, 'Dis-lui ce que tu cherches', `<p>Tu reçois l'e-mail <strong>Robot Revente installé</strong> avec le lien de ta feuille <strong>Robot Revente</strong> (elle s'ouvre dans l'app Google Sheets).</p>
+          <p>Onglet <strong>Recherches</strong> : un modèle par ligne, écrit comme dans tes alertes (ex. « iPhone 13 128 Go »), avec sa catégorie et la case <strong>Actif</strong> cochée. Remplace l'exemple « Nintendo Switch OLED ».</p>
+          <p>Facultatif : un <strong>prix de revente connu</strong> fait démarrer le robot tout de suite ; sinon il apprend les prix avec les premières alertes.</p>`)}
+        ${step(6, 'C\'est tout', `<p>Active les notifications de l'app <strong>Gmail</strong> : chaque bonne affaire t'arrive en quelques minutes après l'e-mail d'alerte.</p>`)}
+      </ol>
+      <button type="button" class="btn btn-lg ${inst ? 'btn-ghost' : 'btn-secondary'}" data-sheet="robot-done">${inst ? 'Le robot n\'est plus installé' : 'C\'est fait : le robot est installé'}</button>
+      <details class="help">
+        <summary>Bonus : eBay en main propre (facultatif)</summary>
+        <div class="help-body">
+          <p>Le robot peut aussi chercher sur eBay, toutes les 20 minutes, les annonces à <strong>retirer sur place</strong> près de chez toi (accès officiel d'eBay, gratuit).</p>
+          <p>1. Crée un compte développeur sur developer.ebay.com avec tes identifiants eBay.</p>
+          <p>2. Dans Application Keys, crée des clés <strong>Production</strong>. eBay demande une adresse pour les suppressions de compte : choisis l'exemption (le robot n'enregistre aucune donnée d'utilisateurs eBay).</p>
+          <p>3. Dans l'onglet <strong>Réglages</strong> de ta feuille, colle l'App ID (Client ID) et le Cert ID (Client Secret), puis ton code postal et le rayon en km.</p>
+        </div>
+      </details>
+      <details class="help">
+        <summary>Comment le robot calcule</summary>
+        <div class="help-body">
+          <p><strong>Tu revends</strong> : prix médian des annonces du même modèle (alertes reçues et eBay), décoté de 10 % car ce sont des prix demandés, sans les prix aberrants.</p>
+          <p><strong>Tu achètes</strong> : le prix demandé s'il laisse ta marge cible (×2 par défaut, ×1,2 pour les voitures, réglable dans la feuille) ; sinon le maximum à ne pas dépasser, et l'annonce est marquée « négocier ».</p>
+          <p><strong>Bénéfice</strong> = revente − achat − frais par achat. En dessous du bénéfice minimum (20 €, 400 € pour une voiture), rien n'est envoyé.</p>
+        </div>
+      </details>
+      <details class="help">
+        <summary>Questions</summary>
+        <div class="help-body">
+          <p><strong>Pourquoi passer par les alertes e-mail ?</strong> Leboncoin n'ouvre pas ses annonces aux programmes et interdit leur récupération automatique. Les e-mails d'alerte, eux, sont à toi : le robot les lit dans ton Gmail.</p>
+          <p><strong>Je ne reçois rien ?</strong> Ouvre l'onglet <strong>Journal</strong> de la feuille. « Aucune ne correspond à tes recherches » : écris le modèle comme dans les titres d'annonces. « E-mail non lu » : le format des alertes a changé, garde un exemple de l'e-mail pour mettre le robot à jour.</p>
+          <p><strong>Mettre à jour</strong> : copie à nouveau le code, remplace tout dans Apps Script, enregistre. Inutile de relancer installer.</p>
+          <p><strong>Arrêter</strong> : dans Apps Script, choisis la fonction <strong>desinstaller</strong>, puis Exécuter.</p>
+        </div>
+      </details>
+    </div>`;
+  }
+
+  function openRobotGuide() {
+    openSheet(robotGuideHTML());
+    loadRobotCode().catch(() => { /* nouvel essai au moment de copier */ });
+  }
+
+  async function copyRobotCode(btn) {
+    const done = () => {
+      btn.textContent = 'Code copié ✓';
+      toast('Code copié : colle-le dans Google Apps Script');
+    };
+    try {
+      if (!navigator.clipboard) throw new Error('presse-papiers indisponible');
+      if (robotCode) await navigator.clipboard.writeText(robotCode);
+      else if (window.ClipboardItem && navigator.clipboard.write) {
+        // Safari : la copie doit démarrer pendant le toucher, le texte peut arriver ensuite
+        await navigator.clipboard.write([new ClipboardItem({
+          'text/plain': loadRobotCode().then(t => new Blob([t], { type: 'text/plain' })),
+        })]);
+      } else await navigator.clipboard.writeText(await loadRobotCode());
+      done();
+    } catch (err) {
+      try { await loadRobotCode(); } catch (e) { toast('Code indisponible : vérifie ta connexion internet'); return; }
+      const box = $('#robotCopyFallback');
+      if (!box) return;
+      box.hidden = false;
+      const ta = $('#robotCodeArea');
+      ta.value = robotCode;
+      ta.focus();
+      ta.setSelectionRange(0, ta.value.length);
+      toast('Sélectionne tout le code, puis « Copier »');
+    }
+  }
+
+  document.addEventListener('click', e => {
+    if (e.target.closest('[data-robot="guide"]')) openRobotGuide();
+  });
+
+  /* ======================================================================
      Feuille de détail (dialog)
      ====================================================================== */
   const sheet = $('#sheet');
@@ -2077,6 +2216,13 @@
     const id = b.dataset.id;
     switch (b.dataset.sheet) {
       case 'close': closeSheet(); break;
+      case 'robot-copy': copyRobotCode(b); break;
+      case 'robot-done':
+        robotState = { installed: !robotState.installed };
+        store(KEYS.robot, robotState);
+        renderRobot();
+        if (robotState.installed) { closeSheet(); toast('Super : les bonnes affaires arriveront par e-mail'); } else openSheet(robotGuideHTML());
+        break;
       case 'import-confirm': if (importState) confirmImport(); break;
       case 'back': openItemSheet(id); break;
       case 'edit': editItem(id); break;

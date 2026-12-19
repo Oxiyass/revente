@@ -1,6 +1,6 @@
 # Revente – Achat-revente d'occasion (PWA)
 
-Application web mobile pour analyser un achat d'occasion (consoles, smartphones, écouteurs, appareils photo… et voitures), décider **ACHETER / NÉGOCIER / PASSER**, trier les bonnes affaires en cartes à glisser, suivre son stock et son budget.
+Application web mobile pour analyser un achat d'occasion (consoles, smartphones, écouteurs, appareils photo… et voitures), décider **ACHETER / NÉGOCIER / PASSER**, recevoir automatiquement les bonnes affaires par e-mail, les trier en cartes à glisser, suivre son stock et son budget.
 
 - 100 % HTML/CSS/JavaScript, sans serveur ni compte : les données restent dans le téléphone (localStorage).
 - Installable sur l'écran d'accueil de l'iPhone, fonctionne hors ligne.
@@ -89,6 +89,41 @@ Chaque annonce est comparée à **toutes les autres annonces valables** de la li
 
 Utilisation : sur la page de résultats dans Safari, **Partager › Copier les annonces** (autorise l'accès au site la première fois), puis « Coller et analyser » (onglet Analyser) ou « Coller les annonces » (onglet Affaires) dans l'app. Fais défiler la page avant pour charger plus d'annonces et de photos.
 
+## Robot automatique (v1.4)
+
+Un robot gratuit envoie **par e-mail uniquement les bonnes affaires**, sans rien copier ni coller. Chaque e-mail indique :
+
+- **Tu achètes** : le prix demandé, ou le maximum à ne pas dépasser si l'annonce est à négocier ;
+- **Tu revends** : la revente estimée (avec sa fourchette) ;
+- **Bénéfice · marge** : revente − achat − frais, et la marge en % du prix de revente ;
+- **Négociation** : le prix à proposer d'abord ;
+- la photo, le lieu (main propre) et le bouton « Voir l'annonce ».
+
+**Comment il marche.** Leboncoin n'a pas d'accès public pour les programmes et interdit la récupération automatique de ses pages. Le robot lit donc les **e-mails d'alerte** que Leboncoin (et AutoScout24, mobile.de) t'envoie pour tes recherches sauvegardées. Il tourne dans **ton compte Google** (Google Apps Script) et vérifie toutes les 10 minutes. Ensuite :
+
+- il compare chaque nouvelle annonce aux autres annonces du même modèle ;
+- il garde les prix vus pendant 30 jours ;
+- il ajoute les prix eBay si tu as donné tes clés ;
+- il calcule avec les mêmes formules que l'app.
+
+En option, il cherche aussi sur **eBay** (API officielle *Browse*) les annonces à **retirer sur place** autour de ton code postal.
+
+**Installation (une seule fois, de préférence sur ordinateur)** : dans l'app, ouvre **Affaires › Installer le robot** (ou Réglages › Robot automatique), puis suis le guide.
+
+1. Sur Leboncoin, fais la recherche du modèle avec ta ville et un rayon. Touche « Sauvegarder la recherche », puis active l'alerte **par e-mail** vers ton Gmail.
+2. Dans le guide, touche « Copier le code du robot ». Le code est le fichier [`robot/robot-revente.js`](robot/robot-revente.js).
+3. Sur [script.google.com](https://script.google.com/home), crée un **Nouveau projet**. Remplace le texte par le code, puis **Enregistrer**.
+4. Choisis la fonction **installer**, puis **Exécuter**. Pour l'autorisation, ouvre « Paramètres avancés », puis « Accéder à … (non sécurisé) », puis **Autoriser**. Ce message s'affiche pour tout script personnel.
+5. Le robot t'envoie un e-mail avec le lien de ta feuille Google Sheets **Robot Revente**.
+   - **Recherches** : un modèle par ligne, avec la case « Actif » cochée.
+   - **Réglages** : bénéfice minimum, marge cible, code postal et clés eBay.
+   - **Affaires** : l'historique des affaires envoyées.
+   - **Journal** : ce que le robot a fait.
+
+**Mettre à jour** : copie à nouveau le code et remplace tout dans Apps Script. **Arrêter** : exécute la fonction `desinstaller`.
+
+**Pour les développeurs.** Le code source est dans `robot/robot.js`. La commande `node robot/build.js` l'assemble avec `js/calc.js` et `js/parser.js` dans `robot/robot-revente.js`, le fichier à coller. Relance-la après chaque modification de ces fichiers.
+
 ## Contenu du dossier
 
 | Fichier | Rôle |
@@ -99,6 +134,9 @@ Utilisation : sur la page de résultats dans Safari, **Partager › Copier les a
 | `js/parser.js` | Analyse du texte copié depuis Vinted, Leboncoin, eBay, Back Market, AutoScout24, mobile.de (prix, titre, état, lien, photo) |
 | `js/app.js` | Interface, stockage local, export |
 | `sw.js` | Service worker (hors ligne) |
+| `robot/robot.js` | Robot Google Apps Script : lecture des alertes Gmail, eBay en main propre, évaluation, envoi des e-mails |
+| `robot/build.js` | Assemble `robot/robot-revente.js` (robot + calculs + parseur) |
+| `robot/robot-revente.js` | Le fichier complet à coller dans Google Apps Script (généré) |
 | `manifest.json` + `icons/` | Installation sur l'écran d'accueil |
 
 ## Comment l'estimation est calculée

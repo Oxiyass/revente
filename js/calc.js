@@ -6,7 +6,7 @@
   const api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.Calc = api;
-})(typeof self !== 'undefined' ? self : this, function () {
+})(typeof self !== 'undefined' ? self : typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
   // Seuils de détection des valeurs aberrantes

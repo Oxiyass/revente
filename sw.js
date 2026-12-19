@@ -3,7 +3,7 @@
    Après chaque modification des fichiers de l'app, augmente CACHE_VERSION
    pour que les iPhone récupèrent la nouvelle version.
    ========================================================================== */
-const CACHE_VERSION = 'v1.3.0';
+const CACHE_VERSION = 'v1.4.0';
 const CACHE = 'revente-' + CACHE_VERSION;
 
 const ASSETS = [
@@ -13,6 +13,7 @@ const ASSETS = [
   './js/calc.js',
   './js/parser.js',
   './js/app.js',
+  './robot/robot-revente.js',
   './manifest.json',
   './icons/favicon.svg',
   './icons/favicon-32.png',
@@ -46,8 +47,9 @@ self.addEventListener('fetch', event => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return; // liens externes (Vinted, eBay…) : réseau normal
 
-  // Pages : on sert l'app depuis le cache (démarrage instantané, même hors ligne)
-  if (req.mode === 'navigate') {
+  // Pages : on sert l'app depuis le cache (démarrage instantané, même hors ligne).
+  // Un fichier ouvert directement (code du robot…) reste servi tel quel.
+  if (req.mode === 'navigate' && !/\.(js|json|txt|png|svg)$/.test(url.pathname)) {
     event.respondWith(
       caches.match('./index.html').then(cached => cached || fetch(req))
     );

@@ -14,7 +14,7 @@
   const api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.Parser = api;
-})(typeof self !== 'undefined' ? self : this, function () {
+})(typeof self !== 'undefined' ? self : typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
   const MAX_LISTINGS = 120;
@@ -333,10 +333,10 @@
   const RE_SEP = /^\s*-{4,}\s*$/;
 
   // Lignes ajoutées par le raccourci : lien, photo et titre complet de l'annonce
-  const RE_META = /^\s*@@(URL|IMG|TITLE)\s+(.*)$/;
+  const RE_META = /^\s*@@(URL|IMG|TITLE|LOC)\s+(.*)$/;
   const RE_TITLE_CUT = /,\s*(marque|brand|etat|état|taille|size|condition|couleur|colou?r)\s*:/i;
   const RE_INCL = /^\s*(incl|inclu|tout compris|avec (la )?protection|protection acheteurs? incluse)/;
-  const safeUrl = u => (/^https?:\/\/[^\s"'<>]+$/.test(u) ? u.slice(0, 600) : '');
+  const safeUrl = u => (/^https?:\/\/[^\s"'<>]+$/.test(u) && u.length <= 2000 ? u : '');
 
   function parseBlocks(rawLines, cfg) {
     const blocks = [];
@@ -391,7 +391,7 @@
       if (attrTitleN) ctxLines.unshift(attrTitleN);
       out.push({
         price: main.mt.value, title, titleN, ctx: ctxLines.join('\n'), attrLines: info.map(inf => inf.n).filter(Boolean),
-        url: safeUrl(meta.URL || ''), img: safeUrl(meta.IMG || ''), incl,
+        url: safeUrl(meta.URL || ''), img: safeUrl(meta.IMG || ''), incl, loc: (meta.LOC || '').slice(0, 80),
       });
     });
     return { listings: out.slice(0, MAX_LISTINGS), orientation: 'blocks' };
@@ -540,7 +540,7 @@
       const rel = relevance(tokens, l.ctx + '\n' + l.titleN, vehicle);
       const out = {
         price: Math.round(l.price * 100) / 100, title: l.title, titleN: l.titleN, ctx: l.ctx, rel, reason: null,
-        cond: vehicle ? null : detectCondition(l.ctx), url: l.url || '', img: l.img || '', incl: l.incl || null,
+        cond: vehicle ? null : detectCondition(l.ctx), url: l.url || '', img: l.img || '', incl: l.incl || null, loc: l.loc || '',
       };
       if (vehicle) {
         const attrText = l.attrLines.join('\n');
@@ -611,6 +611,7 @@
       if (l.url) o.url = l.url;
       if (l.img) o.img = l.img;
       if (l.incl) o.incl = Math.round(l.incl * 100) / 100;
+      if (l.loc) o.loc = l.loc;
       return o;
     });
     return { site, sold, vehicle, mode: blockMode ? 'blocks' : 'lines', relevanceUsed, orientation: parsed.orientation, listings };
@@ -622,5 +623,12 @@
     return SOURCE_SITES.includes(result.site) ? result.site : 'autre';
   }
 
-  return { parseListings, sourceKey, queryTokens, detectCondition, detectFuel, detectGearbox, detectKm, detectYear, detectSite, norm, CAR_SITES };
+  /** Correspondance d'un texte d'annonce avec un modèle recherché (score de 0 à 1). */
+  function matchQuery(query, text, vehicle) {
+    const tokens = queryTokens(query, { vehicle: !!vehicle });
+    if (!tokens.length) return { score: 0, numericOk: false, hits: 0 };
+    return relevance(tokens, norm(text), !!vehicle);
+  }
+
+  return { parseListings, sourceKey, queryTokens, matchQuery, detectCondition, detectFuel, detectGearbox, detectKm, detectYear, detectSite, norm, CAR_SITES };
 });

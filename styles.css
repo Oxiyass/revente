@@ -1233,6 +1233,66 @@ dialog.sheet[open] { animation: sheet-in .22s ease-out; }
   .toast { background: rgba(72, 72, 76, .96); }
 }
 
+/* ---------- Robot automatique ---------- */
+.robot-head { display: flex; align-items: flex-start; gap: 12px; margin: 0 0 12px; }
+.robot-head-text { min-width: 0; }
+.robot-head .card-title { margin: 0 0 4px; }
+.robot-ico {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: var(--accent-weak);
+  color: var(--accent);
+}
+.robot-ico svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.robot-sub { margin: 0; font-size: 15px; line-height: 1.4; color: var(--text-2); }
+.robot-example { margin: 0 0 14px; }
+.rx-cap { margin: 0 0 6px; font-size: 13px; font-weight: 600; color: var(--text-3); text-transform: uppercase; letter-spacing: .03em; }
+.rx-card { padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--field); }
+.rx-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.rx-badge { flex: none; padding: 3px 10px; border-radius: 999px; background: var(--good); color: #fff; font-size: 13px; font-weight: 700; }
+.rx-src { min-width: 0; font-size: 13px; color: var(--text-2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rx-title { margin: 6px 0 8px; font-size: 16px; font-weight: 700; }
+.rx-rows { margin: 0; font-size: 15px; }
+.rx-rows > div { display: flex; gap: 10px; padding: 2px 0; }
+.rx-rows dt { flex: none; width: 96px; color: var(--text-2); }
+.rx-rows dd { margin: 0; min-width: 0; }
+.rx-pos { color: var(--good-text); }
+#dealManualBtn { margin: 0 0 16px; }
+.robot-mini {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 52px;
+  margin: 14px 0 0;
+  padding: 10px 14px;
+  border: none;
+  border-radius: var(--radius);
+  background: var(--accent-weak);
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.35;
+  text-align: left;
+}
+.robot-mini strong { color: var(--accent); }
+.robot-mini-go { margin-left: auto; font-size: 24px; color: var(--accent); }
+.robot-guide .rg-intro { margin: 0 0 16px; font-size: 15px; line-height: 1.45; color: var(--text-2); }
+.rg-steps { margin: 0 0 16px; padding: 0; list-style: none; }
+.rg-step { display: flex; gap: 12px; margin: 0 0 18px; }
+.rg-step .step-n { margin-top: 1px; }
+.rg-body { flex: 1; min-width: 0; font-size: 15px; line-height: 1.45; }
+.rg-body p { margin: 0 0 8px; }
+.rg-body .btn { margin: 2px 0 10px; }
+.rg-title { font-size: 16px; font-weight: 700; }
+.rg-path { padding: 8px 10px; border-radius: 10px; background: var(--field); font-size: 14px; }
+.rg-fallback textarea { font: 16px/1.4 ui-monospace, Menlo, monospace; }
+.robot-guide details.help { margin-top: 10px; }
+
 /* ---------- Écrans larges ---------- */
 @media (min-width: 700px) {
   .tabbar { left: 50%; right: auto; width: 640px; transform: translateX(-50%); border-radius: 18px 18px 0 0; }

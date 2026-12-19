@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Revente – Achat-revente d'occasion</title>
-  <meta name="description" content="Analyse d'achat, sélection de bonnes affaires, suivi de stock et budget pour l'achat-revente d'électronique et de voitures d'occasion.">
+  <meta name="description" content="Analyse d'achat, bonnes affaires envoyées automatiquement par e-mail, suivi de stock et budget pour l'achat-revente d'électronique et de voitures d'occasion.">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
@@ -218,6 +218,32 @@
     <section class="tab" id="tab-deals" data-title="Bonnes affaires" hidden>
       <p class="deal-meta" id="dealSummary" hidden><strong id="dealSumTitle"></strong> · <span id="dealSumMeta"></span></p>
 
+      <div class="card robot-card" id="robotCard">
+        <div class="robot-head">
+          <span class="robot-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m4 7 8 6 8-6"/></svg></span>
+          <div class="robot-head-text">
+            <h2 class="card-title" id="robotTitle">Bonnes affaires par e-mail</h2>
+            <p class="robot-sub" id="robotSub">Un robot gratuit lit tes alertes Leboncoin toutes les 10 minutes et t'envoie seulement les bonnes affaires à retirer en main propre.</p>
+          </div>
+        </div>
+        <div class="robot-example" id="robotExample">
+          <p class="rx-cap">Exemple d'e-mail reçu</p>
+          <div class="rx-card">
+            <div class="rx-top"><span class="rx-badge">ACHETER</span><span class="rx-src">Leboncoin · Ivry-sur-Seine</span></div>
+            <p class="rx-title">Nintendo Switch OLED blanche</p>
+            <dl class="rx-rows">
+              <div><dt>Tu achètes</dt><dd><strong>120 €</strong> (prix demandé)</dd></div>
+              <div><dt>Tu revends</dt><dd><strong>260 €</strong></dd></div>
+              <div><dt>Bénéfice</dt><dd><strong class="rx-pos">+140 €</strong> · marge 54 %</dd></div>
+              <div><dt>Négociation</dt><dd>propose d'abord 105 €</dd></div>
+            </dl>
+          </div>
+        </div>
+        <button type="button" class="btn btn-primary btn-lg" data-robot="guide" id="robotGuideBtn">Installer le robot (5 min, gratuit)</button>
+      </div>
+
+      <button type="button" class="btn btn-secondary btn-lg" id="dealManualBtn" hidden>Trier des annonces à la main</button>
+
       <div class="card" id="dealForm">
         <h2 class="card-title" id="dealFormTitle">Que cherches-tu ?</h2>
         <label class="field">
@@ -307,6 +333,10 @@
           </button>
         </div>
         <p class="hint deck-hint">Glisse à droite pour garder (ajout au stock), à gauche pour passer.</p>
+        <button type="button" class="robot-mini" data-robot="guide" id="robotMini" hidden>
+          <span><strong>Mode automatique</strong> : reçois les bonnes affaires par e-mail sans rien copier</span>
+          <span class="robot-mini-go" aria-hidden="true">›</span>
+        </button>
       </div>
     </section>
 
@@ -430,6 +460,12 @@
         <p class="hint">Vinted et Leboncoin affichent des prix demandés, souvent négociés à la baisse : la décote les ramène vers un prix de vente réel. eBay « vendus » donne de vrais prix (0 %). Back Market vend du reconditionné garanti, plus cher qu'entre particuliers.</p>
       </div>
 
+      <div class="card">
+        <h2 class="card-title">Robot automatique</h2>
+        <p class="hint" style="margin-top:0">Reçois par e-mail les bonnes affaires de tes alertes Leboncoin, AutoScout24, mobile.de et eBay (main propre) : prix d'achat, revente, bénéfice, marge et prix à proposer.</p>
+        <button type="button" class="btn btn-secondary btn-lg" data-robot="guide">Guide d'installation du robot</button>
+      </div>
+
       <div class="card" id="shortcutCard">
         <h2 class="card-title">Raccourci iPhone</h2>
         <p class="hint" style="margin-top:0">Le raccourci « Copier les annonces » copie toute une page de résultats en un geste depuis Safari, avec le lien et la photo de chaque annonce. À créer une seule fois :</p>
@@ -503,7 +539,7 @@ completion(location.href + "\n" + (out.length &gt; 2 ? out.join("\n----\n") : do
         <p class="hint">L'app s'ouvre alors en plein écran et fonctionne hors ligne.</p>
       </div>
 
-      <p class="version" id="version">Version 1.3.0</p>
+      <p class="version" id="version">Version 1.4.0</p>
     </section>
   </main>
 
