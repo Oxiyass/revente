@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Revente – Achat-revente d'électronique</title>
+  <meta name="description" content="Analyse d'achat, suivi de stock et budget pour l'achat-revente d'appareils électroniques d'occasion.">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+  <!-- iPhone : mode application plein écran depuis l'écran d'accueil -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Revente">
+  <!-- Empêche iOS de transformer les prix en liens téléphone -->
+  <meta name="format-detection" content="telephone=no">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="icons/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="appbar">
+    <h1 id="appTitle">Analyser</h1>
+    <div class="appbar-actions" id="appbarActions"></div>
+  </header>
+
+  <div class="storage-warning" id="storageWarning" hidden>
+    Le stockage local est indisponible (navigation privée ?). Tes données ne seront pas conservées.
+  </div>
+
+  <main id="main">
+    <!-- =================================================================== -->
+    <!-- ANALYSER                                                            -->
+    <!-- =================================================================== -->
+    <section class="tab" id="tab-analyse" data-title="Analyser">
+      <div class="edit-banner" id="editBanner" hidden>
+        <span id="editBannerText">Modification</span>
+        <button type="button" class="btn btn-ghost btn-sm" id="cancelEdit">Annuler</button>
+      </div>
+
+      <div class="card">
+        <h2 class="card-title">Produit</h2>
+        <label class="field">
+          <span class="label">Nom / modèle</span>
+          <input id="f-name" data-field="name" type="text" placeholder="ex. iPhone 12 128 Go"
+                 autocomplete="off" autocapitalize="sentences" spellcheck="false" enterkeyhint="done">
+        </label>
+        <label class="field">
+          <span class="label">Catégorie</span>
+          <select id="f-category" data-field="category"></select>
+        </label>
+        <div class="field" role="group" aria-labelledby="condLabel">
+          <span class="label" id="condLabel">État</span>
+          <div class="chips" id="f-condition" role="radiogroup" aria-labelledby="condLabel"></div>
+        </div>
+        <label class="switch-row" id="repairRow" hidden>
+          <span>
+            <strong>Je le revends réparé</strong>
+            <small>Le prix de revente est estimé en état « Bon »</small>
+          </span>
+          <input type="checkbox" class="switch" id="f-repairBeforeSale" data-field="repairBeforeSale">
+        </label>
+      </div>
+
+      <div class="card">
+        <h2 class="card-title">Coûts</h2>
+        <label class="field">
+          <span class="label">Prix demandé par le vendeur</span>
+          <span class="money money-lg">
+            <input id="f-price" data-field="price" data-num type="text" inputmode="decimal" placeholder="0" autocomplete="off" enterkeyhint="done">
+            <span class="unit">€</span>
+          </span>
+        </label>
+        <div class="grid3">
+          <label class="field">
+            <span class="label">Réparation</span>
+            <span class="money"><input id="f-repair" data-field="repair" data-num type="text" inputmode="decimal" placeholder="0" autocomplete="off"><span class="unit">€</span></span>
+          </label>
+          <label class="field">
+            <span class="label">Envoi</span>
+            <span class="money"><input id="f-shipping" data-field="shipping" data-num type="text" inputmode="decimal" placeholder="0" autocomplete="off"><span class="unit">€</span></span>
+          </label>
+          <label class="field">
+            <span class="label">Déplacement</span>
+            <span class="money"><input id="f-travel" data-field="travel" data-num type="text" inputmode="decimal" placeholder="0" autocomplete="off"><span class="unit">€</span></span>
+          </label>
+        </div>
+        <p class="hint">Réparation : pièces, chargeur, batterie, écran… Envoi : frais pour recevoir l'appareil.</p>
+        <div class="total-row"><span>Coût total</span><strong id="costTotal">0 €</strong></div>
+      </div>
+
+      <div class="card">
+        <h2 class="card-title">Ventes comparables <span class="count" id="compCount">0/10</span></h2>
+        <p class="hint">Cherche le modèle, puis saisis 3 à 10 prix d'annonces <strong>vendues</strong>, de préférence en très bon état.</p>
+        <div class="search-grid" id="searchLinks">
+          <a class="btn btn-secondary" data-site="vinted" target="_blank" rel="noopener">Vinted <span aria-hidden="true">↗</span></a>
+          <a class="btn btn-secondary" data-site="leboncoin" target="_blank" rel="noopener">Leboncoin <span aria-hidden="true">↗</span></a>
+          <a class="btn btn-secondary" data-site="ebay" target="_blank" rel="noopener">eBay vendus <span aria-hidden="true">↗</span></a>
+          <a class="btn btn-secondary" data-site="backmarket" target="_blank" rel="noopener">Back Market <span aria-hidden="true">↗</span></a>
+        </div>
+        <div class="comp-input">
+          <span class="money">
+            <input id="compInput" type="text" inputmode="decimal" placeholder="Prix vendu" aria-label="Prix d'une vente comparable" autocomplete="off" enterkeyhint="done">
+            <span class="unit">€</span>
+          </span>
+          <button class="btn btn-primary" id="compAdd" type="button">Ajouter</button>
+        </div>
+        <ul class="comp-list" id="compList" aria-label="Prix comparables saisis"></ul>
+        <p class="hint" id="compHint"></p>
+      </div>
+
+      <div class="card" id="resultCard">
+        <h2 class="card-title">Résultat</h2>
+        <label class="field field-inline">
+          <span class="label">Revente sur</span>
+          <select id="f-platform" data-field="platform"></select>
+        </label>
+        <div id="verdict" class="verdict" aria-live="polite"></div>
+        <div id="resultBody"></div>
+      </div>
+
+      <div class="card">
+        <h2 class="card-title">Checklist avant achat <span class="count" id="checkCount"></span></h2>
+        <div id="checklist"></div>
+      </div>
+
+      <div class="card">
+        <label class="field field-last">
+          <span class="label">Notes</span>
+          <textarea data-field="notes" rows="3" placeholder="Lieu du rendez-vous, contact, défauts constatés…"></textarea>
+        </label>
+      </div>
+
+      <div class="actions">
+        <div class="field" id="saveStatusWrap">
+          <span class="label" id="saveStatusLabel">Ajouter au stock comme</span>
+          <div class="seg seg-2" id="saveStatus" role="radiogroup" aria-labelledby="saveStatusLabel"></div>
+        </div>
+        <button type="button" class="btn btn-primary btn-lg" id="saveBtn">Enregistrer dans le stock</button>
+        <button type="button" class="btn btn-ghost btn-lg" id="resetBtn">Nouvelle analyse</button>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- STOCK                                                               -->
+    <!-- =================================================================== -->
+    <section class="tab" id="tab-stock" data-title="Stock" hidden>
+      <div class="filters" id="stockFilters" role="radiogroup" aria-label="Filtrer par statut"></div>
+      <label class="field search">
+        <span class="sr-only">Rechercher un article</span>
+        <input type="search" id="stockSearch" placeholder="Rechercher un article" autocomplete="off" enterkeyhint="search">
+      </label>
+      <ul class="item-list" id="stockList"></ul>
+      <div class="empty" id="stockEmpty" hidden>
+        <p id="stockEmptyText">Aucun article pour l'instant.</p>
+        <button type="button" class="btn btn-primary" data-goto="analyse">Analyser un produit</button>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TABLEAU DE BORD                                                     -->
+    <!-- =================================================================== -->
+    <section class="tab" id="tab-dashboard" data-title="Tableau de bord" hidden>
+      <div class="card hero" id="dashHero"></div>
+      <div class="kpis" id="dashKpis"></div>
+      <div class="card" id="dashRecent"></div>
+      <button type="button" class="btn btn-secondary btn-lg" data-action="export-csv">Exporter l'historique (CSV)</button>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- RÉGLAGES                                                            -->
+    <!-- =================================================================== -->
+    <section class="tab" id="tab-settings" data-title="Réglages" hidden>
+      <div class="card">
+        <h2 class="card-title">Budget et objectif</h2>
+        <label class="set-row">
+          <span>Capital de départ</span>
+          <span class="money"><input data-setting="startCapital" type="text" inputmode="decimal" autocomplete="off"><span class="unit">€</span></span>
+        </label>
+        <label class="set-row">
+          <span>Prêt à rembourser</span>
+          <span class="money"><input data-setting="loan" type="text" inputmode="decimal" autocomplete="off"><span class="unit">€</span></span>
+        </label>
+        <label class="set-row">
+          <span>Objectif à garder</span>
+          <span class="money"><input data-setting="goal" type="text" inputmode="decimal" autocomplete="off"><span class="unit">€</span></span>
+        </label>
+        <label class="set-row">
+          <span>Date limite</span>
+          <input data-setting="deadline" type="date" class="date">
+        </label>
+        <p class="hint" id="goalHint"></p>
+      </div>
+
+      <div class="card">
+        <h2 class="card-title">Règles d'achat</h2>
+        <label class="set-row">
+          <span>Marge cible<small>Revenu net ÷ coût total</small></span>
+          <span class="money"><input data-setting="targetMultiple" type="text" inputmode="decimal" autocomplete="off"><span class="unit">×</span></span>
+        </label>
+        <label class="set-row">
+          <span>Négociable jusqu'à<small>Au-dessus de ton prix max</small></span>
+          <span class="money"><input data-setting="negotiationTolerance" type="text" inputmode="decimal" autocomplete="off"><span class="unit">%</span></span>
+        </label>
+        <label class="set-row">
+          <span>Première offre<small>Sous ton prix max</small></span>
+          <span class="money"><input data-setting="offerDiscount" type="text" inputmode="decimal" autocomplete="off"><span class="unit">%</span></span>
+        </label>
+        <p class="hint">Exemple : marge ×2 = tu revends au moins deux fois ce que l'appareil t'a coûté (achat + frais), après frais de plateforme.</p>
+      </div>
+
+      <div class="card">
+        <h2 class="card-title">Coefficients d'état</h2>
+        <div id="coefRows"></div>
+        <p class="hint">Appliqués aux prix comparables. 1 = même état que les annonces comparées (en général « très bon »).</p>
+      </div>
+
+      <div class="card">
+        <h2 class="card-title">Frais de plateforme</h2>
+        <div id="feeRows"></div>
+        <label class="set-row">
+          <span>Plateforme par défaut</span>
+          <select data-setting="defaultPlatform" class="select-sm" id="defaultPlatform"></select>
+        </label>
+        <p class="hint">Pourcentage prélevé sur ton prix de vente. En tant que particulier, Vinted, Leboncoin et eBay font payer l'acheteur (0 % pour toi) ; Back Market est réservé aux pros. Vérifie si tu passes en statut pro.</p>
+      </div>
+
+      <div class="card">
+        <h2 class="card-title">Données</h2>
+        <div class="stack">
+          <button type="button" class="btn btn-secondary btn-lg" data-action="export-csv">Exporter l'historique (CSV)</button>
+          <button type="button" class="btn btn-secondary btn-lg" data-action="backup">Sauvegarder (fichier JSON)</button>
+          <button type="button" class="btn btn-secondary btn-lg" data-action="restore">Restaurer une sauvegarde</button>
+          <input type="file" id="restoreFile" accept="application/json,.json" hidden>
+        </div>
+        <p class="hint">Tes données restent uniquement sur ce téléphone. Fais une sauvegarde de temps en temps (Fichiers, iCloud Drive…).</p>
+      </div>
+
+      <div class="card">
+        <h2 class="card-title">Zone sensible</h2>
+        <div class="stack">
+          <button type="button" class="btn btn-danger btn-lg" data-action="reset-settings">Rétablir les réglages par défaut</button>
+          <button type="button" class="btn btn-danger btn-lg" data-action="wipe">Effacer toutes les données</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 class="card-title">Installer sur l'iPhone</h2>
+        <ol class="steps">
+          <li>Ouvre cette page dans <strong>Safari</strong>.</li>
+          <li>Touche le bouton <strong>Partager</strong> (carré avec une flèche vers le haut).</li>
+          <li>Choisis <strong>Sur l'écran d'accueil</strong>, puis <strong>Ajouter</strong>.</li>
+        </ol>
+        <p class="hint">L'app s'ouvre alors en plein écran et fonctionne hors ligne.</p>
+      </div>
+
+      <p class="version" id="version">Version 1.0.0</p>
+    </section>
+  </main>
+
+  <nav class="tabbar" aria-label="Navigation principale">
+    <button type="button" class="tab-btn" data-tab="analyse" aria-current="page">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/><path d="M8 12.5v-2M10.5 12.5v-4M13 12.5V10"/></svg>
+      <span>Analyser</span>
+    </button>
+    <button type="button" class="tab-btn" data-tab="stock">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5z"/><path d="M3.5 7.5 12 12l8.5-4.5M12 12v9"/></svg>
+      <span>Stock</span>
+    </button>
+    <button type="button" class="tab-btn" data-tab="dashboard">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
+      <span>Tableau de bord</span>
+    </button>
+    <button type="button" class="tab-btn" data-tab="settings">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+      <span>Réglages</span>
+    </button>
+  </nav>
+
+  <dialog id="sheet" class="sheet" aria-labelledby="sheetTitle"></dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="js/calc.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

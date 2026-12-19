@@ -1,0 +1,284 @@
+/* ==========================================================================
+   calc.js — Logique de calcul pure (aucun accès au DOM).
+   Utilisable dans le navigateur (window.Calc) et dans Node (require).
+   ========================================================================== */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.Calc = api;
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  // Seuils de détection des valeurs aberrantes
+  const OUTLIER_Z = 3.5;    // score z modifié (méthode d'Iglewicz & Hoaglin, basée sur la MAD)
+  const OUTLIER_REL = 0.30; // et au moins 30 % d'écart avec la médiane
+
+  const BOUGHT = ['achete', 'en_vente', 'vendu'];
+  const IN_STOCK = ['achete', 'en_vente'];
+
+  /* ---------- Nombres ---------- */
+
+  /** "12,50 €" -> 12.5 ; "" -> 0 ; accepte la virgule française. */
+  function parseNum(v) {
+    if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
+    if (v == null) return 0;
+    const s = String(v).replace(/[\s\u00a0\u202f€]/g, '').replace(',', '.');
+    const n = parseFloat(s);
+    return Number.isFinite(n) ? n : 0;
+  }
+
+  /** "120 135,5;140" -> [120, 135.5, 140] (la virgule reste le séparateur décimal). */
+  function parseList(text) {
+    return String(text || '')
+      .split(/[\s;|/+]+/)
+      .map(parseNum)
+      .filter(n => n > 0);
+  }
+
+  const round = (n, d = 0) => {
+    const f = Math.pow(10, d);
+    return Math.round(n * f) / f;
+  };
+
+  /* ---------- Statistiques ---------- */
+
+  const sortNum = a => a.slice().sort((x, y) => x - y);
+
+  /** Quantile par interpolation linéaire (méthode « type 7 », celle d'Excel/R). */
+  function quantile(sorted, p) {
+    if (!sorted.length) return NaN;
+    const pos = (sorted.length - 1) * p;
+    const lo = Math.floor(pos);
+    const hi = Math.ceil(pos);
+    return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
+  }
+
+  const median = sorted => quantile(sorted, 0.5);
+
+  /**
+   * Repère les valeurs aberrantes.
+   * Une valeur est écartée si son score z modifié dépasse 3,5 ET qu'elle s'éloigne
+   * de plus de 30 % de la médiane. On n'écarte jamais plus d'un tiers des valeurs.
+   * Renvoie un tableau de booléens aligné sur `values`.
+   */
+  function detectOutliers(values) {
+    const vals = (values || []).map(Number);
+    const n = vals.length;
+    const flags = vals.map(() => false);
+    if (n < 3) return flags;
+
+    const med = median(sortNum(vals));
+    const dev = vals.map(v => Math.abs(v - med));
+    const mad = median(sortNum(dev));
+    const scale = 1.4826 * mad; // MAD ramenée à l'écart-type d'une loi normale
+
+    const candidates = [];
+    vals.forEach((v, i) => {
+      const rel = med > 0 ? dev[i] / med : 0;
+      if (rel <= OUTLIER_REL) return;
+      if (scale > 0) {
+        const z = dev[i] / scale;
+        if (z > OUTLIER_Z) candidates.push({ i, score: z });
+      } else {
+        // La majorité des prix sont identiques : tout écart > 30 % est suspect.
+        candidates.push({ i, score: rel });
+      }
+    });
+
+    candidates.sort((a, b) => b.score - a.score);
+    candidates.slice(0, Math.floor(n / 3)).forEach(c => { flags[c.i] = true; });
+    return flags;
+  }
+
+  /**
+   * Estimation du prix de revente à partir des ventes comparables.
+   * coef : coefficient d'état appliqué aux prix (1 = état de référence).
+   */
+  function estimate(comps, coef) {
+    const values = (comps || []).map(Number).filter(v => Number.isFinite(v) && v > 0);
+    const outliers = detectOutliers(values);
+    const kept = values.filter((_, i) => !outliers[i]);
+    const s = sortNum(kept);
+    const c = Number.isFinite(coef) && coef > 0 ? coef : 1;
+    const raw = { low: quantile(s, 0.25), median: median(s), high: quantile(s, 0.75) };
+    return {
+      count: values.length,
+      keptCount: kept.length,
+      outliers,
+      removed: values.filter((_, i) => outliers[i]),
+      raw,
+      coef: c,
+      low: Math.round(raw.low * c),
+      median: Math.round(raw.median * c),
+      high: Math.round(raw.high * c),
+    };
+  }
+
+  /** Arrondi « commercial » vers le bas : au multiple de 5 € au-delà de 50 €. */
+  function niceFloor(x) {
+    if (!(x > 0)) return 0;
+    if (x >= 50) return Math.max(5, Math.floor(x / 5) * 5);
+    return Math.max(1, Math.floor(x));
+  }
+
+  /** État retenu pour la revente (un appareil réparé se revend en « bon » état). */
+  function resaleCondition(input) {
+    const broken = input.condition === 'a_reparer' || input.condition === 'hs';
+    return broken && input.repairBeforeSale ? 'bon' : input.condition;
+  }
+
+  /**
+   * Analyse complète d'une fiche produit.
+   * input : { price, repair, shipping, travel, comps, condition, repairBeforeSale, platform }
+   * settings : { coefficients, fees, targetMultiple, negotiationTolerance, offerDiscount }
+   */
+  function analyze(input, settings) {
+    const asking = parseNum(input.price);
+    const extras = parseNum(input.repair) + parseNum(input.shipping) + parseNum(input.travel);
+    const cost = asking + extras;
+    const cond = resaleCondition(input);
+    const coefs = settings.coefficients || {};
+    const coef = coefs[cond] != null ? parseNum(coefs[cond]) : 1;
+    const est = estimate(input.comps, coef);
+    const feePct = parseNum((settings.fees || {})[input.platform]) / 100;
+
+    const res = {
+      asking, extras, cost, resaleCondition: cond, est, feePct,
+      enoughComps: est.count >= 3,
+      verdict: 'incomplet',
+    };
+    if (!res.enoughComps) return res;
+
+    const mult = parseNum(settings.targetMultiple) >= 1 ? parseNum(settings.targetMultiple) : 2;
+    const tol = Math.max(0, parseNum(settings.negotiationTolerance)) / 100;
+    const disc = Math.min(0.9, Math.max(0, parseNum(settings.offerDiscount) / 100));
+
+    res.sale = est.median;
+    res.platformFee = round(res.sale * feePct, 2);
+    res.net = res.sale - res.platformFee;
+    res.profit = round(res.net - cost, 2);
+    res.margin = res.sale > 0 ? res.profit / res.sale : null;
+    res.roi = cost > 0 ? res.profit / cost : null;
+    res.profitLow = round(est.low * (1 - feePct) - cost, 2);
+    res.profitHigh = round(est.high * (1 - feePct) - cost, 2);
+    res.multiple = mult;
+    res.maxBuy = Math.floor(res.net / mult - extras);
+
+    if (asking <= 0) {
+      res.verdict = 'prix'; // il manque le prix demandé
+    } else if (res.maxBuy <= 0) {
+      res.verdict = 'passer';
+    } else if (asking <= res.maxBuy) {
+      res.verdict = 'acheter';
+    } else if (asking <= res.maxBuy * (1 + tol)) {
+      res.verdict = 'negocier';
+      res.offer = Math.min(res.maxBuy, niceFloor(res.maxBuy * (1 - disc)));
+    } else {
+      res.verdict = 'passer';
+    }
+    res.discountNeeded = asking > 0 && res.maxBuy > 0 ? Math.max(0, 1 - res.maxBuy / asking) : null;
+    return res;
+  }
+
+  /* ---------- Articles du stock ---------- */
+
+  const extrasOf = it => parseNum(it.repair) + parseNum(it.shipping) + parseNum(it.travel);
+
+  /** Prix réellement payé (ou, à défaut, prix demandé). */
+  const paidOf = it => (it.paidPrice != null && it.paidPrice !== '' ? parseNum(it.paidPrice) : parseNum(it.price));
+
+  /** Coût de revient d'un article : prix payé + frais annexes. */
+  const itemCost = it => paidOf(it) + extrasOf(it);
+
+  /** Estimation de revente d'un article (avec le prix payé s'il est connu). */
+  function itemEstimate(it, settings) {
+    return analyze({ ...it, price: paidOf(it) }, settings);
+  }
+
+  /** Revenu net de la vente réelle : prix − frais de plateforme − envoi à ma charge. */
+  function saleNet(it) {
+    if (!it.sale) return 0;
+    return parseNum(it.sale.price) - parseNum(it.sale.fee) - parseNum(it.sale.shipping);
+  }
+
+  /** Bénéfice réel d'un article vendu. */
+  function realProfit(it) {
+    if (it.status !== 'vendu' || !it.sale) return null;
+    return round(saleNet(it) - itemCost(it), 2);
+  }
+
+  /* ---------- Tableau de bord ---------- */
+
+  function daysBetween(fromDate, toISO) {
+    if (!toISO) return null;
+    const to = new Date(toISO + 'T23:59:59');
+    if (isNaN(to)) return null;
+    const a = new Date(fromDate.getFullYear(), fromDate.getMonth(), fromDate.getDate());
+    const b = new Date(to.getFullYear(), to.getMonth(), to.getDate());
+    return Math.round((b - a) / 86400000);
+  }
+
+  function dashboard(items, settings, today = new Date()) {
+    const start = parseNum(settings.startCapital);
+    const loan = parseNum(settings.loan);
+    const goal = parseNum(settings.goal);
+
+    const bought = items.filter(it => BOUGHT.includes(it.status));
+    const stock = items.filter(it => IN_STOCK.includes(it.status));
+    const sold = items.filter(it => it.status === 'vendu' && it.sale);
+
+    const invested = bought.reduce((s, it) => s + itemCost(it), 0);
+    const stockValue = stock.reduce((s, it) => s + itemCost(it), 0);
+    const revenue = sold.reduce((s, it) => s + parseNum(it.sale.price), 0);
+    const netSales = sold.reduce((s, it) => s + saleNet(it), 0);
+    const soldCost = sold.reduce((s, it) => s + itemCost(it), 0);
+    const profit = netSales - soldCost;
+    const cash = start + netSales - invested;
+    const capitalNow = cash + stockValue;
+
+    let potentialProfit = 0;
+    let potentialCount = 0;
+    stock.forEach(it => {
+      const a = itemEstimate(it, settings);
+      if (a.enoughComps) { potentialProfit += a.profit; potentialCount++; }
+    });
+
+    const target = goal + loan;                 // argent à avoir en poche à la fin
+    const neededProfit = target - start;        // bénéfice à réaliser pour y arriver
+    const progress = neededProfit > 0 ? Math.min(1, Math.max(0, profit / neededProfit)) : 1;
+    const remaining = Math.max(0, neededProfit - profit);
+    const daysLeft = daysBetween(today, settings.deadline);
+
+    return {
+      start, loan, goal, target, neededProfit, progress, remaining, daysLeft,
+      perDay: daysLeft > 0 ? remaining / daysLeft : null,
+      invested, stockValue, revenue, netSales, profit, cash, capitalNow,
+      soldCount: sold.length, stockCount: stock.length,
+      toBuyCount: items.filter(it => it.status === 'a_acheter').length,
+      avgMargin: revenue > 0 ? profit / revenue : null,
+      avgRoi: soldCost > 0 ? profit / soldCost : null,
+      potentialProfit, potentialCount,
+    };
+  }
+
+  /* ---------- CSV (format Excel français : « ; » et virgule décimale) ---------- */
+
+  function csvCell(v) {
+    if (v == null) return '';
+    if (typeof v === 'number') {
+      return Number.isFinite(v) ? String(round(v, 2)).replace('.', ',') : '';
+    }
+    const s = String(v);
+    return /[";\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }
+
+  function toCSV(rows) {
+    return '\ufeff' + rows.map(r => r.map(csvCell).join(';')).join('\r\n') + '\r\n';
+  }
+
+  return {
+    parseNum, parseList, round, quantile, median, detectOutliers, estimate, niceFloor,
+    resaleCondition, analyze, paidOf, extrasOf, itemCost, itemEstimate, saleNet, realProfit,
+    daysBetween, dashboard, toCSV, csvCell, BOUGHT, IN_STOCK,
+  };
+});

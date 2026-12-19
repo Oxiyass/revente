@@ -1,0 +1,1346 @@
+/* ==========================================================================
+   app.js — Interface de l'application Revente
+   ========================================================================== */
+(function () {
+  'use strict';
+
+  const C = window.Calc;
+  const APP_VERSION = '1.0.0';
+
+  /* ======================================================================
+     Constantes
+     ====================================================================== */
+  const KEYS = {
+    items: 'revente.items.v1',
+    settings: 'revente.settings.v1',
+    draft: 'revente.draft.v1',
+    tab: 'revente.tab.v1',
+  };
+
+  const CATEGORIES = [
+    ['smartphone', 'Smartphone'],
+    ['console', 'Console de jeux'],
+    ['ecouteurs', 'Écouteurs / casque'],
+    ['photo', 'Appareil photo'],
+    ['tablette', 'Tablette'],
+    ['ordinateur', 'Ordinateur portable'],
+    ['montre', 'Montre connectée'],
+    ['autre', 'Autre'],
+  ];
+  const CONDITIONS = [
+    ['neuf', 'Neuf'],
+    ['tres_bon', 'Très bon'],
+    ['bon', 'Bon'],
+    ['a_reparer', 'À réparer'],
+    ['hs', 'HS'],
+  ];
+  const PLATFORMS = [
+    ['vinted', 'Vinted'],
+    ['leboncoin', 'Leboncoin'],
+    ['ebay', 'eBay'],
+    ['backmarket', 'Back Market'],
+    ['autre', 'Main propre / autre'],
+  ];
+  const STATUSES = [
+    ['a_acheter', 'À acheter'],
+    ['achete', 'Acheté'],
+    ['en_vente', 'En vente'],
+    ['vendu', 'Vendu'],
+  ];
+
+  const SEARCH_URLS = {
+    vinted: q => 'https://www.vinted.fr/catalog?search_text=' + q,
+    leboncoin: q => 'https://www.leboncoin.fr/recherche?text=' + q,
+    ebay: q => 'https://www.ebay.fr/sch/i.html?_nkw=' + q + '&LH_Sold=1&LH_Complete=1',
+    backmarket: q => 'https://www.backmarket.fr/fr-fr/search?q=' + q,
+  };
+
+  // Checklist : group = base | securite | acc ; cats = catégories concernées (toutes si absent)
+  const CHECKLIST = [
+    { id: 'allume', group: 'base', label: "L'appareil s'allume" },
+    { id: 'ecran', group: 'base', label: 'Écran OK', hint: 'Pas de fissure, pixel mort, tache ni zone tactile morte' },
+    { id: 'boutons', group: 'base', label: 'Boutons OK' },
+    { id: 'son', group: 'base', label: 'Son OK', hint: 'Haut-parleur, micro, prise casque' },
+    { id: 'charge', group: 'base', label: 'Charge OK', hint: 'Teste le port avec ton propre câble' },
+    { id: 'batterie', group: 'base', label: 'Batterie non gonflée', hint: 'Coque ou écran qui se soulève = refus' },
+    { id: 'manettes', group: 'base', label: 'Manettes OK, pas de drift', cats: ['console'] },
+    { id: 'lecteur', group: 'base', label: 'Lecteur de disque / ventilation OK', cats: ['console'] },
+    { id: 'deux_cotes', group: 'base', label: 'Les deux côtés fonctionnent', hint: 'Appairage Bluetooth et réduction de bruit', cats: ['ecouteurs'] },
+    { id: 'declenchements', group: 'base', label: 'Nombre de déclenchements vérifié', cats: ['photo'] },
+    { id: 'optique', group: 'base', label: 'Capteur et objectif propres', hint: 'Pas de moisissure, rayure ni poussière', cats: ['photo'] },
+    { id: 'clavier', group: 'base', label: 'Clavier et pavé tactile OK', cats: ['ordinateur'] },
+    { id: 'icloud', group: 'securite', critical: true, short: 'le verrouillage iCloud / Google', label: 'Pas de verrouillage iCloud / compte Google', hint: "iPhone : « Localiser » désactivé, puis réinitialisation devant toi", cats: ['smartphone', 'tablette', 'montre', 'ordinateur'] },
+    { id: 'imei', group: 'securite', critical: true, short: "l'IMEI", label: 'IMEI vérifié, non signalé volé', hint: "Compose *#06# : l'IMEI doit correspondre à la boîte ou à la facture", cats: ['smartphone', 'tablette'] },
+    { id: 'compte_console', group: 'securite', label: 'Console non bannie, compte supprimé', cats: ['console'] },
+    { id: 'acc_chargeur', group: 'acc', label: 'Chargeur' },
+    { id: 'acc_boite', group: 'acc', label: "Boîte d'origine" },
+    { id: 'acc_cables', group: 'acc', label: 'Câbles' },
+  ];
+  const CHECK_GROUPS = { base: 'Fonctionnement', securite: 'Sécurité', acc: 'Accessoires inclus' };
+
+  const ICONS = {
+    acheter: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 12.5l5 5 10-11"/></svg>',
+    negocier: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h14l-3.5-3.5M20 16H6l3.5 3.5"/></svg>',
+    passer: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+    info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.5"/></svg>',
+    warn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5 2.5 20h19z"/><path d="M12 10v4.5M12 17.5v.2"/></svg>',
+  };
+
+  const label = (list, key) => (list.find(x => x[0] === key) || [key, key])[1];
+
+  /* ======================================================================
+     Outils
+     ====================================================================== */
+  const $ = (sel, el = document) => el.querySelector(sel);
+  const $$ = (sel, el = document) => Array.from(el.querySelectorAll(sel));
+
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+  ));
+
+  const nf0 = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 });
+  const nf2 = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const NBSP = '\u00a0';
+
+  /** Montant en euros : « 1 250 € », « 12,50 € », « +45 € », « −8 € ». */
+  function eur(n, opts = {}) {
+    if (n == null || !Number.isFinite(n)) return '—';
+    const abs = Math.abs(n);
+    const whole = Math.abs(abs - Math.round(abs)) < 0.005;
+    const body = (whole ? nf0.format(Math.round(abs)) : nf2.format(abs)) + NBSP + '€';
+    if (n < 0 && abs >= 0.005) return '−' + body;
+    return (opts.sign && abs >= 0.005 ? '+' : '') + body;
+  }
+
+  function pct(r, opts = {}) {
+    if (r == null || !Number.isFinite(r)) return '—';
+    const v = Math.round(r * 100);
+    return (v < 0 ? '−' : (opts.sign && v > 0 ? '+' : '')) + nf0.format(Math.abs(v)) + NBSP + '%';
+  }
+
+  const signClass = n => (n > 0.004 ? 'pos' : n < -0.004 ? 'neg' : '');
+  const fmtCoef = n => String(C.round(n, 2)).replace('.', ',');
+
+  /** Nombre stocké -> texte de champ (« 12,5 »). */
+  const numToField = n => (n == null || n === '' || Number(n) === 0 ? '' : String(n).replace('.', ','));
+
+  const todayISO = () => {
+    const d = new Date();
+    return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  };
+  const addDaysISO = days => {
+    const d = new Date();
+    d.setDate(d.getDate() + days);
+    return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  };
+  const fmtDate = iso => {
+    if (!iso) return '—';
+    const d = new Date(iso.length <= 10 ? iso + 'T12:00:00' : iso);
+    return isNaN(d) ? '—' : d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
+  };
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+  let toastTimer;
+  function toast(msg, ms = 2600) {
+    const el = $('#toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), ms);
+  }
+
+  /* ======================================================================
+     Stockage (localStorage)
+     ====================================================================== */
+  let storageOK = true;
+
+  function load(key, fallback) {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fallback;
+    } catch (e) {
+      storageOK = false;
+      return fallback;
+    }
+  }
+
+  function store(key, value) {
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+      return true;
+    } catch (e) {
+      storageOK = false;
+      toast("Impossible d'enregistrer : stockage plein ou désactivé");
+      return false;
+    }
+  }
+
+  function defaultSettings() {
+    return {
+      startCapital: 100,
+      loan: 100,
+      goal: 200,
+      deadline: addDaysISO(90),
+      targetMultiple: 2,
+      negotiationTolerance: 30,
+      offerDiscount: 10,
+      coefficients: { neuf: 1.15, tres_bon: 1, bon: 0.88, a_reparer: 0.55, hs: 0.3 },
+      fees: { vinted: 0, leboncoin: 0, ebay: 0, backmarket: 10, autre: 0 },
+      defaultPlatform: 'leboncoin',
+    };
+  }
+
+  function mergeSettings(s) {
+    const d = defaultSettings();
+    s = s && typeof s === 'object' ? s : {};
+    return {
+      ...d,
+      ...s,
+      coefficients: { ...d.coefficients, ...(s.coefficients || {}) },
+      fees: { ...d.fees, ...(s.fees || {}) },
+    };
+  }
+
+  let settings = mergeSettings(load(KEYS.settings, null));
+  let items = load(KEYS.items, []);
+  if (!Array.isArray(items)) items = [];
+
+  const saveSettings = () => store(KEYS.settings, settings);
+  const saveItems = () => {
+    const ok = store(KEYS.items, items);
+    requestPersistence();
+    return ok;
+  };
+
+  let persistAsked = false;
+  function requestPersistence() {
+    if (persistAsked) return;
+    persistAsked = true;
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  }
+
+  /* ======================================================================
+     Brouillon d'analyse (conservé si l'app est fermée)
+     ====================================================================== */
+  function newDraft() {
+    return {
+      id: null,
+      name: '',
+      category: 'smartphone',
+      condition: 'tres_bon',
+      price: '',
+      repair: '',
+      shipping: '',
+      travel: '',
+      comps: [],
+      platform: settings.defaultPlatform,
+      repairBeforeSale: true,
+      checklist: {},
+      notes: '',
+      saveStatus: 'a_acheter',
+    };
+  }
+
+  let draft = Object.assign(newDraft(), load(KEYS.draft, {}) || {});
+  if (!Array.isArray(draft.comps)) draft.comps = [];
+
+  let draftTimer;
+  function persistDraft(now) {
+    clearTimeout(draftTimer);
+    if (now) store(KEYS.draft, draft);
+    else draftTimer = setTimeout(() => store(KEYS.draft, draft), 250);
+  }
+
+  const draftInput = d => ({
+    price: C.parseNum(d.price),
+    repair: C.parseNum(d.repair),
+    shipping: C.parseNum(d.shipping),
+    travel: C.parseNum(d.travel),
+    comps: d.comps,
+    condition: d.condition,
+    repairBeforeSale: d.repairBeforeSale,
+    platform: d.platform,
+  });
+
+  /* ======================================================================
+     Navigation par onglets
+     ====================================================================== */
+  let currentTab = 'analyse';
+  const TABS = ['analyse', 'stock', 'dashboard', 'settings'];
+
+  function showTab(name, opts = {}) {
+    if (!TABS.includes(name)) name = 'analyse';
+    currentTab = name;
+    $$('.tab').forEach(s => { s.hidden = s.id !== 'tab-' + name; });
+    $$('.tab-btn').forEach(b => {
+      if (b.dataset.tab === name) b.setAttribute('aria-current', 'page');
+      else b.removeAttribute('aria-current');
+    });
+    $('#appTitle').textContent = $('#tab-' + name).dataset.title;
+    if (name === 'analyse') renderAnalysis();
+    if (name === 'stock') renderStock();
+    if (name === 'dashboard') renderDashboard();
+    if (name === 'settings') renderSettings();
+    renderAppbar();
+    if (!opts.keepScroll) window.scrollTo(0, 0);
+    try { localStorage.setItem(KEYS.tab, name); } catch (e) { /* ignore */ }
+  }
+
+  function renderAppbar() {
+    const box = $('#appbarActions');
+    box.innerHTML = '';
+    if (currentTab === 'analyse') {
+      const a = C.analyze(draftInput(draft), settings);
+      const names = { acheter: 'ACHETER', negocier: 'NÉGOCIER', passer: 'PASSER' };
+      if (names[a.verdict]) {
+        let extra = '';
+        if (a.verdict === 'negocier') extra = ' · offre ' + eur(a.offer);
+        if (a.verdict === 'acheter') extra = ' · ' + eur(a.profit, { sign: true });
+        box.innerHTML = `<button type="button" class="pill v-${a.verdict}" id="pillVerdict" aria-label="Voir le résultat : ${names[a.verdict]}">
+          <span>${names[a.verdict]}${extra}</span></button>`;
+      }
+    } else if (currentTab === 'stock') {
+      box.innerHTML = '<button type="button" class="btn btn-ghost btn-sm" data-goto="analyse">+ Analyser</button>';
+    }
+  }
+
+  /* ======================================================================
+     ANALYSER
+     ====================================================================== */
+  const tabAnalyse = $('#tab-analyse');
+
+  function initAnalyseForm() {
+    $('#f-category').innerHTML = CATEGORIES.map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
+    renderPlatformOptions();
+  }
+
+  function renderPlatformOptions() {
+    const opts = PLATFORMS.map(([k, v]) => {
+      const fee = C.parseNum(settings.fees[k]);
+      return `<option value="${k}">${esc(v)} (${fmtCoef(fee)}${NBSP}%)</option>`;
+    }).join('');
+    $('#f-platform').innerHTML = opts;
+    $('#f-platform').value = draft.platform;
+  }
+
+  function fillForm() {
+    $$('[data-field]', tabAnalyse).forEach(el => {
+      const k = el.dataset.field;
+      if (el.type === 'checkbox') el.checked = !!draft[k];
+      else el.value = draft[k] == null ? '' : draft[k];
+    });
+    renderConditionChips();
+    renderChecklist();
+    renderComps();
+    updateSearchLinks();
+    updateEditState();
+    renderSaveStatus();
+    renderAnalysis();
+  }
+
+  function renderConditionChips() {
+    $('#f-condition').innerHTML = CONDITIONS.map(([k, v]) =>
+      `<button type="button" class="chip" role="radio" data-cond="${k}" aria-checked="${draft.condition === k}">${esc(v)}</button>`
+    ).join('');
+    $('#repairRow').hidden = !(draft.condition === 'a_reparer' || draft.condition === 'hs');
+  }
+
+  function renderSaveStatus() {
+    $('#saveStatus').innerHTML = STATUSES.slice(0, 2).map(([k, v]) =>
+      `<button type="button" role="radio" data-save-status="${k}" aria-checked="${draft.saveStatus === k}">${esc(v)}</button>`
+    ).join('');
+  }
+
+  function updateEditState() {
+    const editing = !!draft.id && items.some(it => it.id === draft.id);
+    if (draft.id && !editing) draft.id = null; // article supprimé entre-temps
+    $('#editBanner').hidden = !editing;
+    $('#saveStatusWrap').hidden = editing;
+    $('#saveBtn').textContent = editing ? "Mettre à jour l'article" : 'Enregistrer dans le stock';
+    $('#resetBtn').textContent = editing ? 'Fermer sans enregistrer' : 'Nouvelle analyse';
+    if (editing) $('#editBannerText').textContent = 'Modification de « ' + (draft.name || 'article') + ' »';
+  }
+
+  function updateSearchLinks() {
+    const q = encodeURIComponent(String(draft.name || '').trim());
+    $$('#searchLinks a').forEach(a => {
+      if (q) {
+        a.href = SEARCH_URLS[a.dataset.site](q);
+        a.removeAttribute('aria-disabled');
+      } else {
+        a.href = SEARCH_URLS[a.dataset.site]('');
+        a.setAttribute('aria-disabled', 'true');
+      }
+    });
+  }
+
+  /* ---------- Prix comparables ---------- */
+  function renderComps() {
+    const flags = C.detectOutliers(draft.comps);
+    $('#compList').innerHTML = draft.comps.map((v, i) => {
+      const out = flags[i];
+      return `<li class="comp-chip${out ? ' outlier' : ''}">
+        <span class="v">${eur(v)}</span>${out ? '<small>écarté</small>' : ''}
+        <button type="button" class="x" data-remove-comp="${i}" aria-label="Supprimer ${esc(eur(v))}">×</button>
+      </li>`;
+    }).join('');
+    const n = draft.comps.length;
+    $('#compCount').textContent = n + '/10';
+    const removed = flags.filter(Boolean).length;
+    let hint = '';
+    if (n < 3) hint = `Encore ${3 - n} prix minimum pour obtenir une estimation.`;
+    else if (removed) hint = `${removed} valeur${removed > 1 ? 's' : ''} aberrante${removed > 1 ? 's' : ''} écartée${removed > 1 ? 's' : ''} du calcul (barrée${removed > 1 ? 's' : ''}).`;
+    else if (n >= 10) hint = 'Maximum atteint (10 prix).';
+    $('#compHint').textContent = hint;
+    const full = n >= 10;
+    $('#compAdd').disabled = full;
+    $('#compInput').disabled = full;
+  }
+
+  function addComps() {
+    const input = $('#compInput');
+    const vals = C.parseList(input.value);
+    if (!vals.length) {
+      toast('Saisis un prix valide (ex. 125 ou 125,50)');
+      input.focus();
+      return;
+    }
+    const room = 10 - draft.comps.length;
+    if (room <= 0) { toast('10 prix maximum'); return; }
+    draft.comps.push(...vals.slice(0, room).map(v => C.round(v, 2)));
+    if (vals.length > room) toast('10 prix maximum : les suivants sont ignorés');
+    input.value = '';
+    persistDraft();
+    renderComps();
+    renderAnalysis();
+    if (draft.comps.length < 10) input.focus();
+  }
+
+  /* ---------- Checklist ---------- */
+  const checklistFor = cat => CHECKLIST.filter(c => !c.cats || c.cats.includes(cat));
+
+  function renderChecklist() {
+    const list = checklistFor(draft.category);
+    let html = '';
+    Object.keys(CHECK_GROUPS).forEach(g => {
+      const rows = list.filter(c => c.group === g);
+      if (!rows.length) return;
+      html += `<h3 class="check-group">${CHECK_GROUPS[g]}</h3>`;
+      html += rows.map(c => `
+        <label class="check">
+          <input type="checkbox" class="box" data-check="${c.id}" ${draft.checklist[c.id] ? 'checked' : ''}>
+          <span>${esc(c.label)}${c.critical ? '<span class="tag">Indispensable</span>' : ''}
+            ${c.hint ? `<small>${esc(c.hint)}</small>` : ''}</span>
+        </label>`).join('');
+    });
+    $('#checklist').innerHTML = html;
+    updateCheckCount();
+  }
+
+  function checkProgress(category, checklist) {
+    const list = checklistFor(category).filter(c => c.group !== 'acc');
+    const done = list.filter(c => checklist && checklist[c.id]).length;
+    const missingCritical = list.filter(c => c.critical && !(checklist && checklist[c.id]));
+    return { done, total: list.length, missingCritical };
+  }
+
+  function updateCheckCount() {
+    const p = checkProgress(draft.category, draft.checklist);
+    $('#checkCount').textContent = `${p.done}/${p.total}`;
+  }
+
+  /* ---------- Résultat ---------- */
+  function renderAnalysis() {
+    const a = C.analyze(draftInput(draft), settings);
+    $('#costTotal').textContent = eur(a.cost);
+
+    const v = $('#verdict');
+    v.className = 'verdict ' + a.verdict;
+    const body = $('#resultBody');
+
+    if (!a.enoughComps) {
+      const missing = 3 - a.est.count;
+      v.classList.add('small');
+      v.innerHTML = `<p class="verdict-title">${ICONS.info} En attente</p>
+        <p class="verdict-sub">Ajoute encore ${missing} prix comparable${missing > 1 ? 's' : ''} pour obtenir le verdict.</p>`;
+      body.innerHTML = '';
+      renderAppbar();
+      return;
+    }
+
+    const multTxt = '×' + fmtCoef(a.multiple);
+    if (a.verdict === 'prix') {
+      v.classList.add('small');
+      v.innerHTML = `<p class="verdict-title">${ICONS.info} Prix max : ${eur(a.maxBuy)}</p>
+        <p class="verdict-sub">Saisis le prix demandé par le vendeur pour obtenir le verdict.</p>`;
+    } else if (a.verdict === 'acheter') {
+      v.innerHTML = `<p class="verdict-title">${ICONS.acheter} ACHETER</p>
+        <p class="verdict-sub">Le prix demandé est sous ton prix max (${eur(a.maxBuy)}). Bénéfice estimé <strong>${eur(a.profit, { sign: true })}</strong>.</p>`;
+    } else if (a.verdict === 'negocier') {
+      v.innerHTML = `<p class="verdict-title">${ICONS.negocier} NÉGOCIER</p>
+        <p class="verdict-sub">Le vendeur demande ${eur(a.asking)}, soit ${eur(a.asking - a.maxBuy)} au-dessus de ton prix max.</p>
+        <div class="offer"><span>Propose</span><strong>${eur(a.offer)}</strong></div>
+        <p class="verdict-sub">Ne dépasse pas <strong>${eur(a.maxBuy)}</strong>.</p>`;
+    } else {
+      const why = a.maxBuy <= 0
+        ? `Même gratuit, l'objectif ${multTxt} n'est pas atteignable avec ces frais.`
+        : `Il faudrait une baisse de ${pct(a.discountNeeded)} (prix max ${eur(a.maxBuy)}).`;
+      v.innerHTML = `<p class="verdict-title">${ICONS.passer} PASSER</p><p class="verdict-sub">${esc(why)}</p>`;
+    }
+
+    // Rappel de la checklist sous le verdict
+    let checkHtml = '';
+    if (a.verdict !== 'passer') {
+      const p = checkProgress(draft.category, draft.checklist);
+      if (p.missingCritical.length) {
+        checkHtml = `<div class="check-status warn">${ICONS.warn}
+          <span>Avant de payer, vérifie ${p.missingCritical.map(c => esc(c.short || c.label)).join(' et ')}.</span></div>`;
+      } else if (p.done < p.total) {
+        checkHtml = `<div class="check-status">Checklist : ${p.done}/${p.total} points vérifiés.</div>`;
+      } else {
+        checkHtml = `<div class="check-status ok">Checklist complète : ${p.done}/${p.total}.</div>`;
+      }
+    }
+
+    const platformName = label(PLATFORMS, draft.platform);
+    const condName = label(CONDITIONS, a.resaleCondition);
+    const removed = a.est.removed;
+    const note = [
+      `Médiane des comparables ${eur(a.est.raw.median)}`,
+      `état « ${condName} » ×${fmtCoef(a.est.coef)}`,
+      removed.length ? `${removed.length} valeur${removed.length > 1 ? 's' : ''} aberrante${removed.length > 1 ? 's' : ''} écartée${removed.length > 1 ? 's' : ''} (${removed.map(x => eur(x)).join(', ')})` : 'aucune valeur aberrante',
+    ].join(' · ');
+
+    let rows = `
+      <div class="row"><span>Prix de revente visé</span><strong>${eur(a.sale)}</strong></div>
+      <div class="row"><span>Frais ${esc(platformName)} (${fmtCoef(a.feePct * 100)}${NBSP}%)</span><strong>${a.platformFee ? eur(-a.platformFee) : eur(0)}</strong></div>
+      <div class="row"><span>Revenu net</span><strong>${eur(a.net)}</strong></div>`;
+    if (a.asking > 0) {
+      rows += `
+      <div class="row"><span>Coût total<small>Achat ${eur(a.asking)} + frais ${eur(a.extras)}</small></span><strong>${eur(-a.cost)}</strong></div>
+      <div class="row big"><span>Bénéfice net<small>de ${eur(a.profitLow, { sign: true })} à ${eur(a.profitHigh, { sign: true })}</small></span><strong class="${signClass(a.profit)}">${eur(a.profit, { sign: true })}</strong></div>
+      <div class="row"><span>Marge sur le prix de vente</span><strong class="${signClass(a.margin)}">${pct(a.margin)}</strong></div>
+      <div class="row"><span>Retour sur investissement</span><strong class="${signClass(a.roi)}">${pct(a.roi, { sign: true })}</strong></div>`;
+    }
+
+    body.innerHTML = `
+      ${checkHtml}
+      <div class="range" aria-label="Fourchette de revente estimée">
+        <div><span class="lbl">Basse</span><span class="val">${eur(a.est.low)}</span></div>
+        <div class="mid"><span class="lbl">Médiane</span><span class="val">${eur(a.est.median)}</span></div>
+        <div><span class="lbl">Haute</span><span class="val">${eur(a.est.high)}</span></div>
+      </div>
+      <div class="rows">${rows}</div>
+      <div class="maxbuy">
+        <span>Prix d'achat max conseillé<small>pour revendre ${multTxt} le coût total</small></span>
+        <strong>${a.maxBuy > 0 ? eur(a.maxBuy) : '—'}</strong>
+      </div>
+      <p class="calc-note">${esc(note)}.</p>`;
+    renderAppbar();
+  }
+
+  /* ---------- Enregistrement ---------- */
+  function draftToItemFields(d) {
+    return {
+      name: String(d.name || '').trim(),
+      category: d.category,
+      condition: d.condition,
+      price: C.parseNum(d.price),
+      repair: C.parseNum(d.repair),
+      shipping: C.parseNum(d.shipping),
+      travel: C.parseNum(d.travel),
+      comps: d.comps.slice(),
+      platform: d.platform,
+      repairBeforeSale: !!d.repairBeforeSale,
+      checklist: { ...d.checklist },
+      notes: String(d.notes || '').trim(),
+    };
+  }
+
+  function saveDraftToStock() {
+    if (!String(draft.name || '').trim()) {
+      toast('Donne un nom au produit');
+      $('#f-name').focus();
+      return;
+    }
+    const now = new Date().toISOString();
+    const fields = draftToItemFields(draft);
+    const existing = draft.id && items.find(it => it.id === draft.id);
+    let saved;
+    if (existing) {
+      Object.assign(existing, fields, { updatedAt: now });
+      saved = existing;
+      toast('Article mis à jour');
+    } else {
+      saved = {
+        id: uid(), createdAt: now, updatedAt: now,
+        status: 'a_acheter', paidPrice: null, purchaseDate: null, sale: null,
+        ...fields,
+      };
+      items.unshift(saved);
+      toast('Ajouté au stock');
+    }
+    saveItems();
+    const wantBought = !existing && draft.saveStatus === 'achete';
+    draft = newDraft();
+    persistDraft(true);
+    fillForm();
+    window.scrollTo(0, 0);
+    if (wantBought) openBuyForm(saved.id, 'achete');
+  }
+
+  function resetDraft() {
+    const editing = !!draft.id;
+    const hasData = draft.name || draft.price || draft.comps.length;
+    if (!editing && hasData && !confirm('Effacer cette analyse et en commencer une nouvelle ?')) return;
+    draft = newDraft();
+    persistDraft(true);
+    fillForm();
+    window.scrollTo(0, 0);
+    if (editing) showTab('stock');
+  }
+
+  function editItem(id) {
+    const it = items.find(x => x.id === id);
+    if (!it) return;
+    draft = Object.assign(newDraft(), {
+      id: it.id,
+      name: it.name,
+      category: it.category,
+      condition: it.condition,
+      price: numToField(it.price),
+      repair: numToField(it.repair),
+      shipping: numToField(it.shipping),
+      travel: numToField(it.travel),
+      comps: (it.comps || []).slice(),
+      platform: it.platform || settings.defaultPlatform,
+      repairBeforeSale: it.repairBeforeSale !== false,
+      checklist: { ...(it.checklist || {}) },
+      notes: it.notes || '',
+    });
+    persistDraft(true);
+    closeSheet();
+    fillForm();
+    showTab('analyse');
+  }
+
+  /* ---------- Événements du formulaire ---------- */
+  function onFieldChange(e) {
+    const el = e.target;
+    if (el.dataset.check) {
+      draft.checklist[el.dataset.check] = el.checked;
+      updateCheckCount();
+      persistDraft();
+      renderAnalysis();
+      return;
+    }
+    const k = el.dataset.field;
+    if (!k) return;
+    draft[k] = el.type === 'checkbox' ? el.checked : el.value;
+    if (k === 'category') renderChecklist();
+    if (k === 'name') { updateSearchLinks(); updateEditState(); }
+    persistDraft();
+    renderAnalysis();
+  }
+
+  tabAnalyse.addEventListener('input', onFieldChange);
+  tabAnalyse.addEventListener('change', onFieldChange);
+
+  tabAnalyse.addEventListener('click', e => {
+    const chip = e.target.closest('[data-cond]');
+    if (chip) {
+      draft.condition = chip.dataset.cond;
+      renderConditionChips();
+      persistDraft();
+      renderAnalysis();
+      return;
+    }
+    const rm = e.target.closest('[data-remove-comp]');
+    if (rm) {
+      draft.comps.splice(Number(rm.dataset.removeComp), 1);
+      persistDraft();
+      renderComps();
+      renderAnalysis();
+      return;
+    }
+    const ss = e.target.closest('[data-save-status]');
+    if (ss) {
+      draft.saveStatus = ss.dataset.saveStatus;
+      renderSaveStatus();
+      persistDraft();
+      return;
+    }
+    const link = e.target.closest('#searchLinks a');
+    if (link && link.getAttribute('aria-disabled') === 'true') {
+      e.preventDefault();
+      toast("Saisis d'abord le nom / modèle");
+      $('#f-name').focus();
+    }
+  });
+
+  // Garde le clavier ouvert quand on touche « Ajouter » (saisie rapide sur iPhone)
+  $('#compAdd').addEventListener('pointerdown', e => {
+    if (document.activeElement === $('#compInput')) e.preventDefault();
+  });
+  $('#compAdd').addEventListener('click', addComps);
+  $('#compInput').addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); addComps(); }
+  });
+  $('#saveBtn').addEventListener('click', saveDraftToStock);
+  $('#resetBtn').addEventListener('click', resetDraft);
+  $('#cancelEdit').addEventListener('click', resetDraft);
+
+  /* ======================================================================
+     STOCK
+     ====================================================================== */
+  let stockFilter = 'all';
+  let stockQuery = '';
+
+  function itemSummary(it) {
+    const cost = C.itemCost(it);
+    if (it.status === 'vendu' && it.sale) {
+      const p = C.realProfit(it);
+      return {
+        left: `Vendu ${eur(C.parseNum(it.sale.price))} · coût ${eur(cost)}`,
+        right: `<strong class="${signClass(p)}">${eur(p, { sign: true })}</strong>`,
+      };
+    }
+    const a = C.itemEstimate(it, settings);
+    if (!a.enoughComps) return { left: `Coût ${eur(cost)} · pas d'estimation`, right: '' };
+    return {
+      left: `Coût ${eur(cost)} · revente ≈ ${eur(a.sale)}`,
+      right: `<strong class="${signClass(a.profit)}">≈${NBSP}${eur(a.profit, { sign: true })}</strong>`,
+    };
+  }
+
+  function renderStock() {
+    const counts = { all: items.length };
+    STATUSES.forEach(([k]) => { counts[k] = items.filter(it => it.status === k).length; });
+    const filters = [['all', 'Tous'], ...STATUSES];
+    $('#stockFilters').innerHTML = filters.map(([k, v]) =>
+      `<button type="button" class="filter" role="radio" data-filter="${k}" aria-checked="${stockFilter === k}">${esc(v)}<b>${counts[k]}</b></button>`
+    ).join('');
+
+    const q = norm(stockQuery);
+    const list = items
+      .filter(it => stockFilter === 'all' || it.status === stockFilter)
+      .filter(it => !q || norm(it.name + ' ' + (it.notes || '')).includes(q))
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+
+    $('#stockList').innerHTML = list.map(it => {
+      const s = itemSummary(it);
+      return `<li><button type="button" class="item" data-item="${it.id}">
+        <span class="item-top"><span class="item-name">${esc(it.name || 'Sans nom')}</span>
+          <span class="badge ${it.status}">${esc(label(STATUSES, it.status))}</span></span>
+        <span class="item-meta">${esc(label(CATEGORIES, it.category))} · ${esc(label(CONDITIONS, it.condition))} · ${fmtDate(it.createdAt)}</span>
+        <span class="item-bottom"><span>${s.left}</span>${s.right}</span>
+      </button></li>`;
+    }).join('');
+
+    const empty = list.length === 0;
+    $('#stockEmpty').hidden = !empty;
+    $('#stockEmptyText').textContent = items.length === 0
+      ? "Aucun article pour l'instant. Analyse un produit puis enregistre-le."
+      : 'Aucun article ne correspond à ce filtre.';
+  }
+
+  $('#stockFilters').addEventListener('click', e => {
+    const b = e.target.closest('[data-filter]');
+    if (!b) return;
+    stockFilter = b.dataset.filter;
+    renderStock();
+  });
+  $('#stockSearch').addEventListener('input', e => {
+    stockQuery = e.target.value;
+    renderStock();
+  });
+  $('#stockList').addEventListener('click', e => {
+    const b = e.target.closest('[data-item]');
+    if (b) openItemSheet(b.dataset.item);
+  });
+
+  /* ======================================================================
+     Feuille de détail (dialog)
+     ====================================================================== */
+  const sheet = $('#sheet');
+
+  function openSheet(html) {
+    sheet.innerHTML = html;
+    if (!sheet.open) {
+      if (typeof sheet.showModal === 'function') sheet.showModal();
+      else sheet.setAttribute('open', '');
+    }
+    sheet.scrollTop = 0;
+  }
+
+  function closeSheet() {
+    if (!sheet.open) return;
+    if (typeof sheet.close === 'function') sheet.close();
+    else sheet.removeAttribute('open');
+  }
+
+  sheet.addEventListener('click', e => {
+    if (e.target === sheet) closeSheet(); // toucher le fond
+  });
+  sheet.addEventListener('close', () => {
+    if (currentTab === 'stock') renderStock();
+    if (currentTab === 'dashboard') renderDashboard();
+  });
+
+  const sheetHead = title => `<div class="sheet-head"><h2 id="sheetTitle">${esc(title)}</h2>
+    <button type="button" class="icon-btn" data-sheet="close" aria-label="Fermer">✕</button></div>`;
+
+  function openItemSheet(id) {
+    const it = items.find(x => x.id === id);
+    if (!it) return;
+    const cost = C.itemCost(it);
+    const a = C.itemEstimate(it, settings);
+    const p = checkProgress(it.category, it.checklist);
+    const sold = it.status === 'vendu' && it.sale;
+    const paid = it.paidPrice != null;
+
+    let rows = `
+      <div class="row"><span>Prix demandé</span><strong>${eur(C.parseNum(it.price))}</strong></div>
+      ${paid ? `<div class="row"><span>Prix payé<small>le ${fmtDate(it.purchaseDate)}</small></span><strong>${eur(C.parseNum(it.paidPrice))}</strong></div>` : ''}
+      <div class="row"><span>Frais annexes<small>Réparation ${eur(C.parseNum(it.repair))} · envoi ${eur(C.parseNum(it.shipping))} · déplacement ${eur(C.parseNum(it.travel))}</small></span><strong>${eur(C.extrasOf(it))}</strong></div>
+      <div class="row"><span>Coût total</span><strong>${eur(cost)}</strong></div>`;
+
+    if (sold) {
+      const rp = C.realProfit(it);
+      const sp = C.parseNum(it.sale.price);
+      rows += `
+      <div class="row"><span>Vendu sur ${esc(label(PLATFORMS, it.sale.platform))}<small>le ${fmtDate(it.sale.date)}</small></span><strong>${eur(sp)}</strong></div>
+      <div class="row"><span>Frais de plateforme</span><strong>${eur(-C.parseNum(it.sale.fee))}</strong></div>
+      <div class="row"><span>Envoi à ta charge</span><strong>${eur(-C.parseNum(it.sale.shipping))}</strong></div>
+      <div class="row big"><span>Bénéfice réel</span><strong class="${signClass(rp)}">${eur(rp, { sign: true })}</strong></div>
+      <div class="row"><span>Marge · ROI</span><strong>${pct(sp > 0 ? rp / sp : null)} · ${pct(cost > 0 ? rp / cost : null, { sign: true })}</strong></div>`;
+    } else if (a.enoughComps) {
+      rows += `
+      <div class="row"><span>Revente estimée<small>${eur(a.est.low)} – ${eur(a.est.high)} · ${esc(label(PLATFORMS, it.platform))}</small></span><strong>${eur(a.sale)}</strong></div>
+      <div class="row big"><span>Bénéfice estimé</span><strong class="${signClass(a.profit)}">${eur(a.profit, { sign: true })}</strong></div>`;
+    } else {
+      rows += `<div class="row"><span>Revente estimée</span><strong>Moins de 3 comparables</strong></div>`;
+    }
+    rows += `<div class="row"><span>Checklist</span><strong>${p.done}/${p.total}${p.missingCritical.length ? ' · ⚠︎ sécurité' : ''}</strong></div>`;
+
+    openSheet(`${sheetHead(it.name || 'Article')}
+      <div class="sheet-body">
+        <p class="meta">${esc(label(CATEGORIES, it.category))} · ${esc(label(CONDITIONS, it.condition))} · ajouté le ${fmtDate(it.createdAt)}</p>
+        <span class="label" id="stLabel">Statut</span>
+        <div class="seg seg-4" role="radiogroup" aria-labelledby="stLabel">
+          ${STATUSES.map(([k, v]) => `<button type="button" role="radio" data-set-status="${k}" data-id="${it.id}" aria-checked="${it.status === k}">${esc(v)}</button>`).join('')}
+        </div>
+        <div class="rows">${rows}</div>
+        ${it.notes ? `<p class="notes">${esc(it.notes)}</p>` : ''}
+        <div class="sheet-actions">
+          ${sold ? `<button type="button" class="btn btn-secondary btn-lg" data-sheet="edit-sale" data-id="${it.id}">Modifier la vente</button>` : ''}
+          ${paid && !sold ? `<button type="button" class="btn btn-secondary btn-lg" data-sheet="edit-buy" data-id="${it.id}">Modifier le prix payé</button>` : ''}
+          <button type="button" class="btn btn-secondary btn-lg" data-sheet="edit" data-id="${it.id}">Modifier l'analyse</button>
+          <button type="button" class="btn btn-danger btn-lg" data-sheet="delete" data-id="${it.id}">Supprimer</button>
+        </div>
+      </div>`);
+  }
+
+  function setStatus(id, status) {
+    const it = items.find(x => x.id === id);
+    if (!it || it.status === status) return;
+    if (status === 'vendu') { openSaleForm(id); return; }
+    if ((status === 'achete' || status === 'en_vente') && it.paidPrice == null) { openBuyForm(id, status); return; }
+    if (it.status === 'vendu' && !confirm('La vente enregistrée sera annulée. Continuer ?')) return;
+    if (it.status === 'vendu') it.sale = null;
+    it.status = status;
+    it.updatedAt = new Date().toISOString();
+    saveItems();
+    openItemSheet(id);
+  }
+
+  /* ---------- Formulaire d'achat ---------- */
+  function openBuyForm(id, targetStatus) {
+    const it = items.find(x => x.id === id);
+    if (!it) return;
+    const price = it.paidPrice != null ? it.paidPrice : it.price;
+    openSheet(`${sheetHead('Achat : ' + (it.name || 'article'))}
+      <form class="sheet-body" data-form="buy" data-id="${it.id}" data-target="${targetStatus || it.status}">
+        <label class="field">
+          <span class="label">Prix payé (après négociation)</span>
+          <span class="money money-lg"><input name="paid" type="text" inputmode="decimal" value="${esc(numToField(price))}" placeholder="0" autocomplete="off"><span class="unit">€</span></span>
+        </label>
+        <label class="field">
+          <span class="label">Date d'achat</span>
+          <input name="date" type="date" value="${esc(it.purchaseDate || todayISO())}">
+        </label>
+        <p class="hint">Frais annexes déjà saisis : ${eur(C.extrasOf(it))} (modifiables via « Modifier l'analyse »).</p>
+        <div class="sheet-actions">
+          <button type="submit" class="btn btn-primary btn-lg">Valider l'achat</button>
+          <button type="button" class="btn btn-ghost btn-lg" data-sheet="back" data-id="${it.id}">Annuler</button>
+        </div>
+      </form>`);
+  }
+
+  /* ---------- Formulaire de vente ---------- */
+  function openSaleForm(id) {
+    const it = items.find(x => x.id === id);
+    if (!it) return;
+    const a = C.itemEstimate(it, settings);
+    const s = it.sale || {};
+    const platform = s.platform || it.platform || settings.defaultPlatform;
+    const price = s.price != null ? s.price : (a.enoughComps ? a.sale : '');
+    const paid = it.paidPrice != null ? it.paidPrice : it.price;
+    openSheet(`${sheetHead('Vente : ' + (it.name || 'article'))}
+      <form class="sheet-body" data-form="sale" data-id="${it.id}">
+        <label class="field">
+          <span class="label">Prix de vente réel</span>
+          <span class="money money-lg"><input name="price" type="text" inputmode="decimal" value="${esc(numToField(price))}" placeholder="0" autocomplete="off"><span class="unit">€</span></span>
+        </label>
+        <label class="field">
+          <span class="label">Plateforme</span>
+          <select name="platform">${PLATFORMS.map(([k, v]) => `<option value="${k}" ${k === platform ? 'selected' : ''}>${esc(v)} (${fmtCoef(C.parseNum(settings.fees[k]))}${NBSP}%)</option>`).join('')}</select>
+        </label>
+        <div class="grid3" style="grid-template-columns:1fr 1fr">
+          <label class="field">
+            <span class="label">Frais plateforme</span>
+            <span class="money"><input name="fee" type="text" inputmode="decimal" value="${esc(numToField(s.fee))}" placeholder="0" autocomplete="off" data-auto="${s.fee == null ? '1' : '0'}"><span class="unit">€</span></span>
+          </label>
+          <label class="field">
+            <span class="label">Envoi à ta charge</span>
+            <span class="money"><input name="shipping" type="text" inputmode="decimal" value="${esc(numToField(s.shipping))}" placeholder="0" autocomplete="off"><span class="unit">€</span></span>
+          </label>
+        </div>
+        <label class="field" style="margin-top:14px">
+          <span class="label">Prix payé à l'achat</span>
+          <span class="money"><input name="paid" type="text" inputmode="decimal" value="${esc(numToField(paid))}" placeholder="0" autocomplete="off"><span class="unit">€</span></span>
+        </label>
+        <label class="field">
+          <span class="label">Date de vente</span>
+          <input name="date" type="date" value="${esc(s.date || todayISO())}">
+        </label>
+        <div class="live-result rows" id="saleLive"></div>
+        <div class="sheet-actions">
+          <button type="submit" class="btn btn-primary btn-lg">Enregistrer la vente</button>
+          <button type="button" class="btn btn-ghost btn-lg" data-sheet="back" data-id="${it.id}">Annuler</button>
+        </div>
+      </form>`);
+    updateSaleLive(true);
+  }
+
+  function readSaleForm(form) {
+    return {
+      price: C.parseNum(form.elements.price.value),
+      platform: form.elements.platform.value,
+      fee: C.parseNum(form.elements.fee.value),
+      shipping: C.parseNum(form.elements.shipping.value),
+      paid: C.parseNum(form.elements.paid.value),
+      date: form.elements.date.value || todayISO(),
+    };
+  }
+
+  function updateSaleLive(recalcFee) {
+    const form = $('form[data-form="sale"]', sheet);
+    if (!form) return;
+    const it = items.find(x => x.id === form.dataset.id);
+    const feeInput = form.elements.fee;
+    if (recalcFee && feeInput.dataset.auto === '1') {
+      const price = C.parseNum(form.elements.price.value);
+      const fee = C.round(price * C.parseNum(settings.fees[form.elements.platform.value]) / 100, 2);
+      feeInput.value = numToField(fee);
+    }
+    const v = readSaleForm(form);
+    const cost = v.paid + C.extrasOf(it);
+    const profit = v.price - v.fee - v.shipping - cost;
+    $('#saleLive').innerHTML = `
+      <div class="row"><span>Coût total</span><strong>${eur(cost)}</strong></div>
+      <div class="row big"><span>Bénéfice réel</span><strong class="${signClass(profit)}">${eur(profit, { sign: true })}</strong></div>
+      <div class="row"><span>Marge · ROI</span><strong>${pct(v.price > 0 ? profit / v.price : null)} · ${pct(cost > 0 ? profit / cost : null, { sign: true })}</strong></div>`;
+  }
+
+  sheet.addEventListener('input', e => {
+    const form = e.target.form;
+    if (!form || form.dataset.form !== 'sale') return;
+    if (e.target.name === 'fee') e.target.dataset.auto = '0';
+    updateSaleLive(e.target.name === 'price' || e.target.name === 'platform');
+  });
+  sheet.addEventListener('change', e => {
+    const form = e.target.form;
+    if (form && form.dataset.form === 'sale' && e.target.name === 'platform') updateSaleLive(true);
+  });
+
+  sheet.addEventListener('submit', e => {
+    e.preventDefault();
+    const form = e.target;
+    const it = items.find(x => x.id === form.dataset.id);
+    if (!it) return;
+    const now = new Date().toISOString();
+    if (form.dataset.form === 'buy') {
+      it.paidPrice = C.parseNum(form.elements.paid.value);
+      it.purchaseDate = form.elements.date.value || todayISO();
+      const target = form.dataset.target;
+      if (target === 'achete' || target === 'en_vente') it.status = target;
+      it.updatedAt = now;
+      saveItems();
+      toast('Achat enregistré');
+      openItemSheet(it.id);
+    } else if (form.dataset.form === 'sale') {
+      const v = readSaleForm(form);
+      if (!(v.price > 0)) { toast('Saisis le prix de vente'); form.elements.price.focus(); return; }
+      it.paidPrice = v.paid;
+      if (!it.purchaseDate) it.purchaseDate = v.date;
+      it.sale = { price: v.price, platform: v.platform, fee: v.fee, shipping: v.shipping, date: v.date };
+      it.status = 'vendu';
+      it.updatedAt = now;
+      saveItems();
+      const p = C.realProfit(it);
+      toast('Vendu ! Bénéfice réel ' + eur(p, { sign: true }));
+      openItemSheet(it.id);
+    }
+  });
+
+  sheet.addEventListener('click', e => {
+    const st = e.target.closest('[data-set-status]');
+    if (st) { setStatus(st.dataset.id, st.dataset.setStatus); return; }
+    const b = e.target.closest('[data-sheet]');
+    if (!b) return;
+    const id = b.dataset.id;
+    switch (b.dataset.sheet) {
+      case 'close': closeSheet(); break;
+      case 'back': openItemSheet(id); break;
+      case 'edit': editItem(id); break;
+      case 'edit-sale': openSaleForm(id); break;
+      case 'edit-buy': openBuyForm(id); break;
+      case 'delete': {
+        const it = items.find(x => x.id === id);
+        if (it && confirm('Supprimer « ' + it.name + ' » ? Cette action est définitive.')) {
+          items = items.filter(x => x.id !== id);
+          saveItems();
+          closeSheet();
+          toast('Article supprimé');
+        }
+        break;
+      }
+    }
+  });
+
+  /* ======================================================================
+     TABLEAU DE BORD
+     ====================================================================== */
+  function renderDashboard() {
+    const d = C.dashboard(items, settings);
+    const reached = d.neededProfit <= 0 || d.progress >= 1;
+    let days;
+    if (d.daysLeft == null) days = '—';
+    else if (d.daysLeft < 0) days = 'Dépassée';
+    else days = nf0.format(d.daysLeft) + NBSP + 'j';
+
+    let hint;
+    if (d.neededProfit <= 0) {
+      hint = 'Ton capital de départ couvre déjà l\'objectif et le prêt.';
+    } else if (reached) {
+      hint = `Objectif atteint ! Tu peux rembourser ${eur(d.loan)} et garder ${eur(d.goal)}.`;
+    } else {
+      hint = `Objectif : ${eur(d.target)} en poche (${eur(d.goal)} à garder + ${eur(d.loan)} de prêt), avec ${eur(d.start)} de capital de départ.`;
+      if (d.perDay) hint += ` Rythme nécessaire : ≈${NBSP}${eur(C.round(d.perDay, 2))} par jour.`;
+    }
+
+    const pctDone = Math.round(d.progress * 100);
+    $('#dashHero').innerHTML = `
+      <p class="label">Bénéfice réalisé</p>
+      <p class="figure ${signClass(d.profit)}">${eur(d.profit, { sign: true })}</p>
+      <p class="of">sur ${eur(Math.max(0, d.neededProfit))} de bénéfice visé</p>
+      <div class="meter${reached ? ' done' : ''}" role="progressbar" aria-label="Progression vers l'objectif"
+           aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pctDone}"><span style="width:${pctDone}%"></span></div>
+      <div class="hero-meta">
+        <div><strong>${pctDone}${NBSP}%</strong><span>atteint</span></div>
+        <div><strong>${eur(d.remaining)}</strong><span>reste à gagner</span></div>
+        <div><strong>${days}</strong><span>${d.daysLeft != null && d.daysLeft >= 0 ? 'restants' : 'date limite'}</span></div>
+      </div>
+      <p class="hint">${esc(hint)}</p>`;
+
+    const kpi = (lbl, value, sub, cls = '') => `<div class="kpi"><div class="k-label">${lbl}</div>
+      <div class="k-value ${cls}">${value}</div>${sub ? `<div class="k-sub">${sub}</div>` : ''}</div>`;
+
+    $('#dashKpis').innerHTML = [
+      kpi('Capital de départ', eur(d.start), d.loan ? `dont ${eur(d.loan)} de prêt` : ''),
+      kpi('Argent investi', eur(d.invested), `achats + frais, ${d.soldCount + d.stockCount} article${d.soldCount + d.stockCount > 1 ? 's' : ''}`),
+      kpi("Chiffre d'affaires", eur(d.revenue), `${d.soldCount} vente${d.soldCount > 1 ? 's' : ''}`),
+      kpi('Bénéfice total', eur(d.profit, { sign: true }), d.avgMargin != null ? `marge ${pct(d.avgMargin)} · ROI ${pct(d.avgRoi, { sign: true })}` : 'aucune vente', signClass(d.profit)),
+      kpi('Trésorerie', eur(d.cash), 'argent disponible', d.cash < 0 ? 'neg' : ''),
+      kpi('Capital actuel', eur(d.capitalNow), 'trésorerie + stock'),
+      kpi('Stock', `${d.stockCount} article${d.stockCount > 1 ? 's' : ''}`, `${eur(d.stockValue)} au prix de revient`),
+      kpi('Bénéfice potentiel', d.potentialCount ? '≈' + NBSP + eur(d.potentialProfit, { sign: true }) : '—', d.potentialCount ? 'si le stock se vend au prix estimé' : 'aucun article estimé en stock', signClass(d.potentialProfit)),
+    ].join('');
+
+    const sold = items
+      .filter(it => it.status === 'vendu' && it.sale)
+      .sort((a, b) => String(b.sale.date).localeCompare(String(a.sale.date)))
+      .slice(0, 5);
+    $('#dashRecent').innerHTML = `<h2 class="card-title">Dernières ventes</h2>` + (sold.length
+      ? sold.map(it => {
+        const p = C.realProfit(it);
+        return `<div class="sale-row"><div><div class="n">${esc(it.name)}</div>
+          <div class="d">${fmtDate(it.sale.date)} · vendu ${eur(C.parseNum(it.sale.price))}</div></div>
+          <strong class="${signClass(p)}">${eur(p, { sign: true })}</strong></div>`;
+      }).join('')
+      : `<p class="hint" style="margin:0">Aucune vente pour l'instant. Marque un article « Vendu » dans le Stock.</p>`);
+  }
+
+  /* ======================================================================
+     RÉGLAGES
+     ====================================================================== */
+  function settingRow(path, lbl, unit) {
+    return `<label class="set-row"><span>${esc(lbl)}</span>
+      <span class="money"><input data-setting="${path}" type="text" inputmode="decimal" autocomplete="off"><span class="unit">${unit}</span></span></label>`;
+  }
+
+  function initSettingsForm() {
+    $('#coefRows').innerHTML = CONDITIONS.map(([k, v]) => settingRow('coefficients.' + k, v, '×')).join('');
+    $('#feeRows').innerHTML = PLATFORMS.map(([k, v]) => settingRow('fees.' + k, v, '%')).join('');
+    $('#defaultPlatform').innerHTML = PLATFORMS.map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
+    $('#version').textContent = 'Version ' + APP_VERSION + ' · données stockées uniquement sur cet appareil';
+  }
+
+  const getPath = path => path.split('.').reduce((o, k) => (o ? o[k] : undefined), settings);
+  function setPath(path, value) {
+    const keys = path.split('.');
+    const last = keys.pop();
+    keys.reduce((o, k) => o[k], settings)[last] = value;
+  }
+
+  const LIMITS = {
+    startCapital: [0, 1e7], loan: [0, 1e7], goal: [0, 1e7],
+    targetMultiple: [1, 10], negotiationTolerance: [0, 100], offerDiscount: [0, 50],
+  };
+  const limitsFor = path => LIMITS[path] || (path.startsWith('coefficients.') ? [0, 3] : [0, 100]);
+
+  function renderSettings() {
+    $$('[data-setting]').forEach(el => {
+      if (el === document.activeElement) return;
+      const v = getPath(el.dataset.setting);
+      if (el.type === 'date' || el.tagName === 'SELECT') el.value = v || '';
+      else el.value = String(v == null ? '' : v).replace('.', ',');
+    });
+    const neededProfit = C.parseNum(settings.goal) + C.parseNum(settings.loan) - C.parseNum(settings.startCapital);
+    $('#goalHint').textContent = `À atteindre : ${eur(C.parseNum(settings.goal) + C.parseNum(settings.loan))} en poche, soit ${eur(Math.max(0, neededProfit))} de bénéfice à réaliser.`;
+  }
+
+  function onSettingInput(e) {
+    const el = e.target.closest('[data-setting]');
+    if (!el) return;
+    const path = el.dataset.setting;
+    if (el.type === 'date' || el.tagName === 'SELECT') {
+      setPath(path, el.value);
+    } else {
+      if (el.value.trim() === '') return; // on attend une valeur
+      const [min, max] = limitsFor(path);
+      const n = C.parseNum(el.value);
+      if (n < min || n > max) return;
+      setPath(path, C.round(n, 2));
+    }
+    saveSettings();
+    renderPlatformOptions();
+    renderSettings();
+    renderAnalysis();
+  }
+
+  const tabSettings = $('#tab-settings');
+  tabSettings.addEventListener('input', onSettingInput);
+  tabSettings.addEventListener('change', onSettingInput);
+  tabSettings.addEventListener('focusout', e => {
+    // À la sortie du champ, on réaffiche la valeur réellement retenue
+    if (e.target.matches('[data-setting]')) setTimeout(renderSettings, 0);
+  });
+
+  /* ======================================================================
+     Export / sauvegarde
+     ====================================================================== */
+  const isTouch = window.matchMedia('(pointer: coarse)').matches;
+
+  async function shareFile(filename, mime, content) {
+    const blob = new Blob([content], { type: mime });
+    if (isTouch && window.File && navigator.canShare) {
+      const file = new File([blob], filename, { type: mime });
+      if (navigator.canShare({ files: [file] })) {
+        try {
+          await navigator.share({ files: [file], title: filename });
+          return;
+        } catch (err) {
+          if (err && err.name === 'AbortError') return;
+        }
+      }
+    }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
+
+  function exportCSV() {
+    if (!items.length) { toast('Aucun article à exporter'); return; }
+    const head = ['Ajouté le', 'Nom', 'Catégorie', 'État', 'Statut', 'Prix demandé', 'Prix payé', 'Date achat',
+      'Réparation', 'Envoi', 'Déplacement', 'Coût total', 'Revente estimée', 'Plateforme',
+      'Prix de vente', 'Frais plateforme', 'Envoi vente', 'Date vente', 'Bénéfice', 'Type de bénéfice',
+      'Marge %', 'ROI %', 'Comparables', 'Checklist', 'Notes'];
+    const rows = items.slice().sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt))).map(it => {
+      const cost = C.itemCost(it);
+      const a = C.itemEstimate(it, settings);
+      const sold = it.status === 'vendu' && it.sale;
+      const profit = sold ? C.realProfit(it) : (a.enoughComps ? a.profit : null);
+      const salePrice = sold ? C.parseNum(it.sale.price) : (a.enoughComps ? a.sale : null);
+      const p = checkProgress(it.category, it.checklist);
+      return [
+        String(it.createdAt || '').slice(0, 10), it.name, label(CATEGORIES, it.category), label(CONDITIONS, it.condition),
+        label(STATUSES, it.status), C.parseNum(it.price), it.paidPrice != null ? C.parseNum(it.paidPrice) : null, it.purchaseDate || '',
+        C.parseNum(it.repair), C.parseNum(it.shipping), C.parseNum(it.travel), cost, a.enoughComps ? a.sale : null,
+        label(PLATFORMS, sold ? it.sale.platform : it.platform),
+        sold ? C.parseNum(it.sale.price) : null, sold ? C.parseNum(it.sale.fee) : null, sold ? C.parseNum(it.sale.shipping) : null, sold ? it.sale.date : '',
+        profit, sold ? 'réel' : (profit != null ? 'estimé' : ''),
+        profit != null && salePrice ? C.round(profit / salePrice * 100, 1) : null,
+        profit != null && cost ? C.round(profit / cost * 100, 1) : null,
+        (it.comps || []).map(v => String(v).replace('.', ',')).join(' | '), `${p.done}/${p.total}`, it.notes || '',
+      ];
+    });
+    shareFile(`revente-historique-${todayISO()}.csv`, 'text/csv;charset=utf-8', C.toCSV([head, ...rows]));
+  }
+
+  function backup() {
+    const data = { app: 'revente', version: 1, exportedAt: new Date().toISOString(), settings, items };
+    shareFile(`revente-sauvegarde-${todayISO()}.json`, 'application/json', JSON.stringify(data, null, 2));
+  }
+
+  function restore(file) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const data = JSON.parse(reader.result);
+        if (!data || data.app !== 'revente' || !Array.isArray(data.items)) throw new Error('format');
+        if (!confirm(`Remplacer les données actuelles par cette sauvegarde (${data.items.length} article${data.items.length > 1 ? 's' : ''}) ?`)) return;
+        items = data.items;
+        settings = mergeSettings(data.settings);
+        saveItems();
+        saveSettings();
+        renderPlatformOptions();
+        renderSettings();
+        toast('Sauvegarde restaurée');
+      } catch (err) {
+        toast("Ce fichier n'est pas une sauvegarde valide");
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  document.addEventListener('click', e => {
+    const goto = e.target.closest('[data-goto]');
+    if (goto) { showTab(goto.dataset.goto); return; }
+    if (e.target.closest('#pillVerdict')) {
+      $('#resultCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+    const act = e.target.closest('[data-action]');
+    if (!act) return;
+    switch (act.dataset.action) {
+      case 'export-csv': exportCSV(); break;
+      case 'backup': backup(); break;
+      case 'restore': $('#restoreFile').click(); break;
+      case 'reset-settings':
+        if (confirm('Rétablir tous les réglages par défaut ? Tes articles sont conservés.')) {
+          settings = defaultSettings();
+          saveSettings();
+          renderPlatformOptions();
+          renderSettings();
+          toast('Réglages rétablis');
+        }
+        break;
+      case 'wipe':
+        if (confirm('Effacer TOUS les articles et réglages ? Cette action est définitive.\n\nPense à faire une sauvegarde avant.')) {
+          items = [];
+          settings = defaultSettings();
+          draft = newDraft();
+          saveItems();
+          saveSettings();
+          persistDraft(true);
+          renderPlatformOptions();
+          fillForm();
+          renderSettings();
+          toast('Toutes les données ont été effacées');
+        }
+        break;
+    }
+  });
+
+  $('#restoreFile').addEventListener('change', e => {
+    const f = e.target.files && e.target.files[0];
+    if (f) restore(f);
+    e.target.value = '';
+  });
+
+  /* ======================================================================
+     Divers : onglets, clavier iOS, sélection auto, service worker
+     ====================================================================== */
+  $$('.tab-btn').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
+
+  // Sur iPhone, on masque la barre d'onglets quand le clavier est ouvert
+  const isTextField = el => el && el.matches && el.matches(
+    'input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), select, textarea'
+  );
+  if (isTouch) {
+    document.addEventListener('focusin', e => {
+      if (isTextField(e.target)) document.body.classList.add('kb-open');
+    });
+    document.addEventListener('focusout', () => {
+      setTimeout(() => {
+        if (!isTextField(document.activeElement)) document.body.classList.remove('kb-open');
+      }, 60);
+    });
+  }
+
+  // Sélectionne le contenu d'un champ numérique au focus (remplacement rapide)
+  document.addEventListener('focusin', e => {
+    const el = e.target;
+    if (el.matches && el.matches('input[inputmode="decimal"]') && el.value) {
+      setTimeout(() => { try { el.select(); } catch (err) { /* ignore */ } }, 0);
+    }
+  });
+
+  // Sauvegarde immédiate du brouillon quand l'app passe en arrière-plan
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') persistDraft(true);
+  });
+  window.addEventListener('pagehide', () => persistDraft(true));
+
+  // Service worker : fonctionnement hors ligne + mises à jour
+  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+    const hadController = !!navigator.serviceWorker.controller;
+    let reloading = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || reloading) return;
+      reloading = true;
+      persistDraft(true);
+      location.reload();
+    });
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js').catch(() => { /* hors ligne ou non supporté */ });
+    });
+  }
+
+  /* ======================================================================
+     Démarrage
+     ====================================================================== */
+  if (!load(KEYS.settings, null)) saveSettings(); // fige la date limite par défaut
+  try {
+    localStorage.setItem('revente.test', '1');
+    localStorage.removeItem('revente.test');
+  } catch (e) {
+    storageOK = false;
+  }
+  $('#storageWarning').hidden = storageOK;
+
+  initAnalyseForm();
+  initSettingsForm();
+  fillForm();
+  let startTab = 'analyse';
+  try { startTab = localStorage.getItem(KEYS.tab) || 'analyse'; } catch (e) { /* ignore */ }
+  showTab(startTab);
+})();
