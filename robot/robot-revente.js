@@ -760,8 +760,8 @@ function achatText_(d, html) {
 
 function negoText_(d) {
   if (d.offer >= d.buy) return 'au prix demandé, c\'est déjà une bonne affaire';
-  if (d.a.verdict === 'negocier') return `commence à ${eur_(d.offer)} (bénéfice ${eur_(d.gainOffer, true)}), ne dépasse pas ${eur_(d.buy)}`;
-  return `propose d'abord ${eur_(d.offer)} (bénéfice ${eur_(d.gainOffer, true)}) ; sinon achète au prix demandé`;
+  if (d.a.verdict === 'negocier') return `commence à ${eur_(d.offer)} (bénéfice ${eur_(d.gainOffer, true)}), maximum ${eur_(d.buy)}`;
+  return `propose d'abord ${eur_(d.offer)} (bénéfice ${eur_(d.gainOffer, true)})`;
 }
 
 function envoyerAffaires_(cfg, deals) {
@@ -775,21 +775,24 @@ function envoyerAffaires_(cfg, deals) {
     const color = a.verdict === 'acheter' ? '#15803d' : '#f5a10b';
     const txt = a.verdict === 'acheter' ? '#ffffff' : '#1c1c1e';
     const label = a.verdict === 'acheter' ? 'ACHETER' : 'NÉGOCIER';
-    const row = (k, v) => `<tr><td style="padding:2px 12px 2px 0;color:#5c5c63;white-space:nowrap">${k}</td><td style="padding:2px 0">${v}</td></tr>`;
-    return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border:1px solid #e3e3e8;border-radius:14px;margin:0 0 14px;border-collapse:separate;overflow:hidden">
-      <tr>${d.l.img ? `<td width="116" valign="top" style="padding:12px 0 12px 12px"><img src="${escH_(d.l.img)}" width="104" style="display:block;width:104px;border-radius:10px" alt=""></td>` : ''}
-      <td valign="top" style="padding:12px">
-        <span style="display:inline-block;background:${color};color:${txt};border-radius:999px;padding:3px 10px;font-weight:700;font-size:13px">${label}</span>
-        ${d.suspect ? '<span style="display:inline-block;background:#fcefd6;color:#8a5200;border-radius:999px;padding:3px 10px;font-size:12px;margin-left:4px">prix étonnamment bas : méfiance</span>' : ''}
+    const row = (k, v) => `<tr><td valign="top" style="width:96px;padding:3px 10px 3px 0;color:#5c5c63">${k}</td><td valign="top" style="padding:3px 0">${v}</td></tr>`;
+    const badges = `<span style="display:inline-block;background:${color};color:${txt};border-radius:999px;padding:3px 10px;font-weight:700;font-size:13px">${label}</span>`
+      + (d.suspect ? ' <span style="display:inline-block;background:#fcefd6;color:#8a5200;border-radius:999px;padding:3px 10px;font-size:12px;margin-top:4px">prix très bas : méfiance</span>' : '');
+    return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border:1px solid #e3e3e8;border-radius:14px;margin:0 0 14px;border-collapse:separate">
+      <tr>${d.l.img ? `<td width="84" valign="top" style="width:84px;padding:12px 0 0 12px"><img src="${escH_(d.l.img)}" width="72" height="72" style="display:block;width:72px;height:72px;object-fit:cover;border-radius:10px" alt=""></td>` : ''}
+      <td valign="top" style="padding:12px 12px 0">
+        ${badges}
         <div style="font-size:16px;font-weight:700;margin:6px 0 2px">${escH_(d.l.title)}</div>
-        <div style="color:#5c5c63;font-size:13px;margin:0 0 8px">${escH_(d.s.name)} · ${escH_(detailsDeal_(d))}</div>
-        <table role="presentation" cellspacing="0" cellpadding="0" style="font-size:14px">
+        <div style="color:#5c5c63;font-size:13px">${escH_(detailsDeal_(d))}</div>
+      </td></tr>
+      <tr><td colspan="${d.l.img ? 2 : 1}" style="padding:10px 12px 12px">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="font-size:15px;line-height:1.35">
           ${row('Tu achètes', achatText_(d, true))}
-          ${row('Tu revends', `<b>${eur_(a.sale)}</b> (entre ${eur_(a.est.low)} et ${eur_(a.est.high)})`)}
+          ${row('Tu revends', `<b>${eur_(a.sale)}</b> <span style="color:#5c5c63">(${eur_(a.est.low)} à ${eur_(a.est.high)})</span>`)}
           ${row('Bénéfice', `<b style="color:#13703a">${eur_(d.gain, true)}</b> · marge ${pct_(d.marge)}`)}
           ${row('Négociation', negoText_(d))}
         </table>
-        ${d.l.url ? `<a href="${escH_(d.l.url)}" style="display:inline-block;margin-top:10px;background:#0a62d0;color:#ffffff;padding:10px 18px;border-radius:10px;text-decoration:none;font-weight:600">Voir l'annonce</a>` : ''}
+        ${d.l.url ? `<a href="${escH_(d.l.url)}" style="display:block;margin-top:12px;background:#0a62d0;color:#ffffff;padding:12px 16px;border-radius:10px;text-decoration:none;font-weight:600;text-align:center">Voir l'annonce</a>` : ''}
       </td></tr></table>`;
   }).join('');
   const html = `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#1c1c1e;max-width:600px;margin:0 auto">
