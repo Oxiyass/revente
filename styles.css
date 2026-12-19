@@ -403,6 +403,137 @@ input[type="search"]::-webkit-search-decoration { -webkit-appearance: none; }
 .comp-chip.outlier .v { text-decoration: line-through; }
 .comp-chip small { margin-left: 6px; font-size: 12px; font-weight: 600; color: var(--warn-text); }
 
+/* ---------- Import des annonces ---------- */
+.step {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0 0 10px;
+  font-size: 15px;
+  line-height: 1.35;
+}
+.step-n {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 11px;
+  background: var(--accent-bg);
+  color: var(--on-accent);
+  font-size: 13px;
+  font-weight: 700;
+}
+#compsCard .search-grid { margin-top: 0; }
+.btn-ico {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.paste-fallback { margin-top: 12px; }
+.paste-fallback .field { margin-bottom: 8px; }
+
+details.help, details.comp-details {
+  margin-top: 12px;
+  border-radius: 12px;
+  background: var(--field);
+}
+details.help > summary, details.comp-details > summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 14px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--accent);
+  cursor: pointer;
+  list-style: none;
+}
+details.help > summary::-webkit-details-marker, details.comp-details > summary::-webkit-details-marker { display: none; }
+details.help > summary::after, details.comp-details > summary::after {
+  content: "";
+  width: 12px;
+  height: 8px;
+  margin-left: auto;
+  background: var(--chevron) no-repeat center / contain;
+  transition: transform .15s;
+}
+details[open] > summary::after { transform: rotate(180deg); }
+.help-body { padding: 0 14px 12px; font-size: 14px; line-height: 1.45; color: var(--text-2); }
+.help-body p { margin: 0 0 8px; }
+.help-body p:last-child { margin-bottom: 0; }
+details.comp-details .comp-list { margin: 0; padding: 0 12px 12px; }
+
+.sources { display: grid; gap: 8px; margin-top: 12px; }
+.sources:empty { display: none; }
+.src-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 4px 6px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+}
+.src-text { flex: 1; min-width: 0; }
+.src-text strong { display: block; font-size: 15px; }
+.src-text small { display: block; font-size: 13px; color: var(--text-2); }
+.src-badge {
+  flex: none;
+  min-width: 46px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+  background: var(--accent-weak);
+  color: var(--accent);
+}
+.src-badge.src-manuel { background: var(--field); color: var(--text-2); }
+.src-badge.src-ebay { background: var(--good-weak); color: var(--good-text); }
+.src-mini { margin-left: 6px; font-size: 11px; font-weight: 600; color: var(--text-3); }
+.manual-add { margin-top: 14px; padding-top: 12px; border-top: .5px solid var(--sep); }
+
+.warn-box {
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--warn-weak);
+  color: var(--warn-text);
+  font-size: 14px;
+}
+.import-list { border-top: .5px solid var(--sep); }
+.import-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 0;
+  border-bottom: .5px solid var(--sep);
+  cursor: pointer;
+}
+.import-row .t { flex: 1; min-width: 0; font-size: 15px; overflow-wrap: anywhere; }
+.import-row .t small { display: block; margin-top: 2px; font-size: 13px; color: var(--text-2); }
+.import-row strong { flex: none; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.import-row.off .t, .import-row.off strong { color: var(--text-3); }
+.import-row.off strong { text-decoration: line-through; }
+.sheet-body .switch-row { margin-top: 14px; }
+
+pre.code {
+  margin: 8px 0 10px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--field);
+  font: 14px/1.4 ui-monospace, "SF Mono", Menlo, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: all;
+  -webkit-user-select: all;
+}
+
 /* ---------- Verdict ---------- */
 .verdict {
   display: grid;
@@ -821,7 +952,7 @@ dialog.sheet {
 }
 dialog.sheet::backdrop { background: rgba(0, 0, 0, .45); }
 dialog.sheet[open] { animation: sheet-in .22s ease-out; }
-@keyframes sheet-in { from { transform: translateY(40px); opacity: .4; } to { transform: none; opacity: 1; } }
+@keyframes sheet-in { from { transform: translateY(48px); } to { transform: none; } }
 
 .sheet-head {
   position: sticky;

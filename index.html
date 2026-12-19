@@ -92,23 +92,52 @@
         <div class="total-row"><span>Coût total</span><strong id="costTotal">0 €</strong></div>
       </div>
 
-      <div class="card">
-        <h2 class="card-title">Ventes comparables <span class="count" id="compCount">0/10</span></h2>
-        <p class="hint">Cherche le modèle, puis saisis 3 à 10 prix d'annonces <strong>vendues</strong>, de préférence en très bon état.</p>
+      <div class="card" id="compsCard">
+        <h2 class="card-title">Prix du marché <span class="count" id="compCount">0 prix</span></h2>
+        <p class="step"><span class="step-n">1</span><span>Ouvre la recherche du modèle</span></p>
         <div class="search-grid" id="searchLinks">
           <a class="btn btn-secondary" data-site="vinted" target="_blank" rel="noopener">Vinted <span aria-hidden="true">↗</span></a>
           <a class="btn btn-secondary" data-site="leboncoin" target="_blank" rel="noopener">Leboncoin <span aria-hidden="true">↗</span></a>
           <a class="btn btn-secondary" data-site="ebay" target="_blank" rel="noopener">eBay vendus <span aria-hidden="true">↗</span></a>
           <a class="btn btn-secondary" data-site="backmarket" target="_blank" rel="noopener">Back Market <span aria-hidden="true">↗</span></a>
         </div>
-        <div class="comp-input">
-          <span class="money">
-            <input id="compInput" type="text" inputmode="decimal" placeholder="Prix vendu" aria-label="Prix d'une vente comparable" autocomplete="off" enterkeyhint="done">
-            <span class="unit">€</span>
-          </span>
-          <button class="btn btn-primary" id="compAdd" type="button">Ajouter</button>
+        <p class="step"><span class="step-n">2</span><span>Copie la page de résultats (raccourci « Copier les annonces » ou sélection du texte)</span></p>
+        <p class="step"><span class="step-n">3</span><span>Reviens ici : l'app trie les annonces et calcule le prix de revente</span></p>
+        <button type="button" class="btn btn-primary btn-lg" id="pasteBtn">
+          <svg viewBox="0 0 24 24" aria-hidden="true" class="btn-ico"><rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4.5V3h6v1.5M9 10h6M9 14h6M9 18h3"/></svg>
+          Coller et analyser les annonces
+        </button>
+        <div class="paste-fallback" id="pasteFallback" hidden>
+          <label class="field">
+            <span class="label">Colle ici le texte copié (appui long, puis « Coller »)</span>
+            <textarea id="pasteArea" rows="4" placeholder="Texte de la page de résultats…" autocomplete="off" spellcheck="false"></textarea>
+          </label>
+          <button type="button" class="btn btn-secondary btn-lg" id="pasteAnalyze">Analyser le texte collé</button>
         </div>
-        <ul class="comp-list" id="compList" aria-label="Prix comparables saisis"></ul>
+        <details class="help">
+          <summary>Comment copier les annonces ?</summary>
+          <div class="help-body">
+            <p><strong>Avec le raccourci (recommandé)</strong> : sur la page de résultats, touche <strong>Partager</strong> puis <strong>Copier les annonces</strong>. À créer une fois : voir Réglages › Raccourci iPhone.</p>
+            <p><strong>Sans raccourci</strong> : appui long sur le premier mot de la liste, fais glisser la poignée jusqu'en bas des annonces, puis <strong>Copier</strong>.</p>
+            <p>Fais défiler la page avant de copier pour charger plus d'annonces. Si la page s'ouvre dans une fenêtre intégrée, touche l'icône Safari pour l'ouvrir dans Safari.</p>
+            <p><strong>eBay vendus</strong> donne de vrais prix de vente (le plus fiable). Vinted et Leboncoin montrent des prix demandés : une décote est appliquée (Réglages).</p>
+          </div>
+        </details>
+        <div class="sources" id="sourceSummary"></div>
+        <details class="comp-details" id="compDetails" hidden>
+          <summary id="compDetailsSummary">Voir les prix</summary>
+          <ul class="comp-list" id="compList" aria-label="Prix comparables retenus"></ul>
+        </details>
+        <div class="manual-add">
+          <span class="label" id="manualLabel">Ou ajoute un prix vendu à la main</span>
+          <div class="comp-input">
+            <span class="money">
+              <input id="compInput" type="text" inputmode="decimal" placeholder="Prix vendu" aria-labelledby="manualLabel" autocomplete="off" enterkeyhint="done">
+              <span class="unit">€</span>
+            </span>
+            <button class="btn btn-secondary" id="compAdd" type="button">Ajouter</button>
+          </div>
+        </div>
         <p class="hint" id="compHint"></p>
       </div>
 
@@ -229,6 +258,29 @@
       </div>
 
       <div class="card">
+        <h2 class="card-title">Décote par source</h2>
+        <div id="discRows"></div>
+        <p class="hint">Vinted et Leboncoin affichent des prix demandés, souvent négociés à la baisse : la décote les ramène vers un prix de vente réel. eBay « vendus » donne de vrais prix (0 %). Back Market vend du reconditionné garanti, plus cher qu'entre particuliers.</p>
+      </div>
+
+      <div class="card" id="shortcutCard">
+        <h2 class="card-title">Raccourci iPhone</h2>
+        <p class="hint" style="margin-top:0">Le raccourci « Copier les annonces » copie toute une page de résultats en un geste depuis Safari. À créer une seule fois :</p>
+        <ol class="steps">
+          <li>Ouvre l'app <strong>Raccourcis</strong>, touche <strong>+</strong> et nomme le raccourci <strong>Copier les annonces</strong>.</li>
+          <li>Ajoute l'action <strong>Exécuter JavaScript sur la page web</strong> (cherche « JavaScript ») et remplace tout son code par :</li>
+        </ol>
+        <pre class="code" id="shortcutCode">completion(location.href + "\n" + document.body.innerText);</pre>
+        <button type="button" class="btn btn-secondary btn-lg" data-action="copy-code">Copier ce code</button>
+        <ol class="steps" start="3">
+          <li>Ajoute l'action <strong>Copier dans le presse-papiers</strong>.</li>
+          <li>Dans les détails du raccourci (ⓘ), vérifie que <strong>Afficher dans la feuille de partage</strong> est activé.</li>
+          <li>Dans <strong>Réglages › Apps › Raccourcis › Avancé</strong>, active <strong>Autoriser l'exécution de scripts</strong>.</li>
+        </ol>
+        <p class="hint">Utilisation : sur la page de résultats dans Safari, touche <strong>Partager › Copier les annonces</strong> (autorise l'accès au site la première fois), puis reviens ici et touche « Coller et analyser les annonces ».</p>
+      </div>
+
+      <div class="card">
         <h2 class="card-title">Données</h2>
         <div class="stack">
           <button type="button" class="btn btn-secondary btn-lg" data-action="export-csv">Exporter l'historique (CSV)</button>
@@ -257,7 +309,7 @@
         <p class="hint">L'app s'ouvre alors en plein écran et fonctionne hors ligne.</p>
       </div>
 
-      <p class="version" id="version">Version 1.0.0</p>
+      <p class="version" id="version">Version 1.1.0</p>
     </section>
   </main>
 
@@ -284,6 +336,7 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="js/calc.js"></script>
+  <script src="js/parser.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

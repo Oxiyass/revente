@@ -114,6 +114,50 @@
     };
   }
 
+  /* ---------- Prix comparables ---------- */
+
+  /**
+   * Un comparable : { p: prix affiché, s: source, c: état détecté (ou null), t: titre }.
+   * Les anciennes versions stockaient de simples nombres (saisis à la main).
+   */
+  function normalizeComp(c) {
+    if (typeof c === 'number' || typeof c === 'string') return { p: parseNum(c), s: 'manuel', c: null, t: '' };
+    c = c || {};
+    return { p: parseNum(c.p), s: c.s || 'manuel', c: c.c || null, t: c.t || '' };
+  }
+
+  /**
+   * Prix « équivalent vendu, en très bon état » d'un comparable :
+   *  - décote des prix demandés (annonces en cours, reconditionné pro…) ;
+   *  - ramené à l'état de référence si l'état de l'annonce est connu.
+   */
+  function compValue(comp, settings) {
+    const c = normalizeComp(comp);
+    const disc = parseNum((settings.sourceDiscount || {})[c.s]);
+    let v = c.p * (1 - Math.min(90, Math.max(0, disc)) / 100);
+    const coefs = settings.coefficients || {};
+    const ref = parseNum(coefs.tres_bon) || 1;
+    if (c.c && parseNum(coefs[c.c]) > 0) v = v * ref / parseNum(coefs[c.c]);
+    return round(v, 2);
+  }
+
+  /** Résumé par source : nombre, médiane affichée, médiane retenue. */
+  function sourceSummary(comps, settings) {
+    const groups = {};
+    (comps || []).map(normalizeComp).forEach(c => {
+      if (!(c.p > 0)) return;
+      (groups[c.s] = groups[c.s] || { s: c.s, raw: [], eff: [] });
+      groups[c.s].raw.push(c.p);
+      groups[c.s].eff.push(compValue(c, settings));
+    });
+    return Object.values(groups).map(g => ({
+      s: g.s,
+      count: g.raw.length,
+      median: median(sortNum(g.raw)),
+      effMedian: median(sortNum(g.eff)),
+    }));
+  }
+
   /** Arrondi « commercial » vers le bas : au multiple de 5 € au-delà de 50 €. */
   function niceFloor(x) {
     if (!(x > 0)) return 0;
@@ -139,11 +183,12 @@
     const cond = resaleCondition(input);
     const coefs = settings.coefficients || {};
     const coef = coefs[cond] != null ? parseNum(coefs[cond]) : 1;
-    const est = estimate(input.comps, coef);
+    const est = estimate((input.comps || []).map(c => compValue(c, settings)), coef);
     const feePct = parseNum((settings.fees || {})[input.platform]) / 100;
 
     const res = {
       asking, extras, cost, resaleCondition: cond, est, feePct,
+      sources: sourceSummary(input.comps, settings),
       enoughComps: est.count >= 3,
       verdict: 'incomplet',
     };
@@ -278,6 +323,7 @@
 
   return {
     parseNum, parseList, round, quantile, median, detectOutliers, estimate, niceFloor,
+    normalizeComp, compValue, sourceSummary,
     resaleCondition, analyze, paidOf, extrasOf, itemCost, itemEstimate, saleNet, realProfit,
     daysBetween, dashboard, toCSV, csvCell, BOUGHT, IN_STOCK,
   };

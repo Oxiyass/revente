@@ -3,7 +3,7 @@
    Après chaque modification des fichiers de l'app, augmente CACHE_VERSION
    pour que les iPhone récupèrent la nouvelle version.
    ========================================================================== */
-const CACHE_VERSION = 'v1.0.0';
+const CACHE_VERSION = 'v1.1.0';
 const CACHE = 'revente-' + CACHE_VERSION;
 
 const ASSETS = [
@@ -11,6 +11,7 @@ const ASSETS = [
   './index.html',
   './styles.css',
   './js/calc.js',
+  './js/parser.js',
   './js/app.js',
   './manifest.json',
   './icons/favicon.svg',

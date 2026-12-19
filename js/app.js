@@ -5,7 +5,7 @@
   'use strict';
 
   const C = window.Calc;
-  const APP_VERSION = '1.0.0';
+  const APP_VERSION = '1.1.0';
 
   /* ======================================================================
      Constantes
@@ -47,6 +47,19 @@
     ['en_vente', 'En vente'],
     ['vendu', 'Vendu'],
   ];
+
+  // Origine des prix comparables
+  const SOURCES = [
+    ['manuel', 'Saisis à la main', '✎'],
+    ['vinted', 'Vinted', 'Vinted'],
+    ['leboncoin', 'Leboncoin', 'LBC'],
+    ['ebay', 'eBay vendus', 'eBay'],
+    ['ebay_actif', 'eBay en vente', 'eBay'],
+    ['backmarket', 'Back Market', 'BM'],
+    ['autre', 'Autre site', 'Autre'],
+  ];
+  const MAX_COMPS = 60;
+  const Parser = window.Parser;
 
   const SEARCH_URLS = {
     vinted: q => 'https://www.vinted.fr/catalog?search_text=' + q,
@@ -187,6 +200,7 @@
       offerDiscount: 10,
       coefficients: { neuf: 1.15, tres_bon: 1, bon: 0.88, a_reparer: 0.55, hs: 0.3 },
       fees: { vinted: 0, leboncoin: 0, ebay: 0, backmarket: 10, autre: 0 },
+      sourceDiscount: { manuel: 0, vinted: 10, leboncoin: 10, ebay: 0, ebay_actif: 10, backmarket: 20, autre: 10 },
       defaultPlatform: 'leboncoin',
     };
   }
@@ -199,12 +213,14 @@
       ...s,
       coefficients: { ...d.coefficients, ...(s.coefficients || {}) },
       fees: { ...d.fees, ...(s.fees || {}) },
+      sourceDiscount: { ...d.sourceDiscount, ...(s.sourceDiscount || {}) },
     };
   }
 
   let settings = mergeSettings(load(KEYS.settings, null));
   let items = load(KEYS.items, []);
   if (!Array.isArray(items)) items = [];
+  items.forEach(it => { it.comps = (it.comps || []).map(C.normalizeComp); });
 
   const saveSettings = () => store(KEYS.settings, settings);
   const saveItems = () => {
@@ -239,11 +255,13 @@
       checklist: {},
       notes: '',
       saveStatus: 'a_acheter',
+      lastSite: '',
     };
   }
 
   let draft = Object.assign(newDraft(), load(KEYS.draft, {}) || {});
   if (!Array.isArray(draft.comps)) draft.comps = [];
+  draft.comps = draft.comps.map(C.normalizeComp);
 
   let draftTimer;
   function persistDraft(now) {
@@ -376,24 +394,48 @@
   }
 
   /* ---------- Prix comparables ---------- */
+  const srcLabel = k => label(SOURCES, k);
+  const srcShort = k => (SOURCES.find(x => x[0] === k) || [k, k, k])[2];
+
   function renderComps() {
-    const flags = C.detectOutliers(draft.comps);
-    $('#compList').innerHTML = draft.comps.map((v, i) => {
+    const comps = draft.comps;
+    const values = comps.map(c => C.compValue(c, settings));
+    const flags = C.detectOutliers(values);
+    const n = comps.length;
+
+    // Résumé par source
+    const groups = C.sourceSummary(comps, settings);
+    $('#sourceSummary').innerHTML = groups.map(g => {
+      const disc = C.parseNum(settings.sourceDiscount[g.s]);
+      const adj = Math.abs(g.effMedian - g.median) >= 1 ? ` → ${eur(Math.round(g.effMedian))}` : '';
+      return `<div class="src-row">
+        <span class="src-badge src-${g.s}">${esc(srcShort(g.s))}</span>
+        <span class="src-text"><strong>${g.count} prix ${g.s === 'manuel' ? 'saisi' + (g.count > 1 ? 's' : '') : (g.s === 'ebay' ? 'vendu' + (g.count > 1 ? 's' : '') : '')}</strong>
+          <small>${esc(srcLabel(g.s))} · médiane ${eur(Math.round(g.median))}${adj}${disc && adj ? ` (décote ${fmtCoef(disc)}${NBSP}%)` : ''}</small></span>
+        <button type="button" class="icon-btn" data-remove-source="${g.s}" aria-label="Retirer les prix ${esc(srcLabel(g.s))}">×</button>
+      </div>`;
+    }).join('');
+
+    // Détail de chaque prix
+    $('#compDetails').hidden = n === 0;
+    $('#compDetailsSummary').textContent = `Voir les ${n} prix`;
+    $('#compList').innerHTML = comps.map((c, i) => {
       const out = flags[i];
-      return `<li class="comp-chip${out ? ' outlier' : ''}">
-        <span class="v">${eur(v)}</span>${out ? '<small>écarté</small>' : ''}
-        <button type="button" class="x" data-remove-comp="${i}" aria-label="Supprimer ${esc(eur(v))}">×</button>
+      const tip = [srcLabel(c.s), c.c ? label(CONDITIONS, c.c) : '', c.t].filter(Boolean).join(' · ');
+      return `<li class="comp-chip${out ? ' outlier' : ''}" title="${esc(tip)}">
+        <span class="v">${eur(c.p)}</span><span class="src-mini">${esc(srcShort(c.s))}</span>${out ? '<small>écarté</small>' : ''}
+        <button type="button" class="x" data-remove-comp="${i}" aria-label="Supprimer ${esc(eur(c.p))} (${esc(srcLabel(c.s))})">×</button>
       </li>`;
     }).join('');
-    const n = draft.comps.length;
-    $('#compCount').textContent = n + '/10';
+
+    $('#compCount').textContent = n + ' prix';
     const removed = flags.filter(Boolean).length;
     let hint = '';
-    if (n < 3) hint = `Encore ${3 - n} prix minimum pour obtenir une estimation.`;
-    else if (removed) hint = `${removed} valeur${removed > 1 ? 's' : ''} aberrante${removed > 1 ? 's' : ''} écartée${removed > 1 ? 's' : ''} du calcul (barrée${removed > 1 ? 's' : ''}).`;
-    else if (n >= 10) hint = 'Maximum atteint (10 prix).';
+    if (n < 3) hint = n ? `Encore ${3 - n} prix minimum pour obtenir une estimation.` : '';
+    else if (removed) hint = `${removed} valeur${removed > 1 ? 's' : ''} aberrante${removed > 1 ? 's' : ''} écartée${removed > 1 ? 's' : ''} du calcul.`;
+    else if (n >= MAX_COMPS) hint = `Maximum atteint (${MAX_COMPS} prix).`;
     $('#compHint').textContent = hint;
-    const full = n >= 10;
+    const full = n >= MAX_COMPS;
     $('#compAdd').disabled = full;
     $('#compInput').disabled = full;
   }
@@ -406,15 +448,123 @@
       input.focus();
       return;
     }
-    const room = 10 - draft.comps.length;
-    if (room <= 0) { toast('10 prix maximum'); return; }
-    draft.comps.push(...vals.slice(0, room).map(v => C.round(v, 2)));
-    if (vals.length > room) toast('10 prix maximum : les suivants sont ignorés');
+    const room = MAX_COMPS - draft.comps.length;
+    if (room <= 0) { toast(MAX_COMPS + ' prix maximum'); return; }
+    draft.comps.push(...vals.slice(0, room).map(v => ({ p: C.round(v, 2), s: 'manuel', c: null, t: '' })));
+    if (vals.length > room) toast(MAX_COMPS + ' prix maximum : les suivants sont ignorés');
     input.value = '';
     persistDraft();
     renderComps();
     renderAnalysis();
-    if (draft.comps.length < 10) input.focus();
+    if (draft.comps.length < MAX_COMPS) input.focus();
+  }
+
+  /* ---------- Import des annonces copiées ---------- */
+  let importState = null;
+
+  function runImport(text) {
+    const res = Parser.parseListings(text, { query: draft.name, siteHint: draft.lastSite });
+    if (!res.listings.length) {
+      toast("Aucun prix trouvé dans le texte copié. Copie la page de résultats d'annonces.", 4000);
+      return false;
+    }
+    importState = { res, source: Parser.sourceKey(res), checked: res.listings.map(l => !l.reason), replace: true };
+    openImportSheet();
+    return true;
+  }
+
+  async function pasteFromClipboard() {
+    if (navigator.clipboard && navigator.clipboard.readText) {
+      try {
+        const text = await navigator.clipboard.readText();
+        if (text && text.trim()) {
+          if (runImport(text)) $('#pasteFallback').hidden = true;
+          return;
+        }
+        toast("Le presse-papiers est vide : copie d'abord la page d'annonces", 3500);
+      } catch (err) { /* accès refusé : on propose la zone de collage */ }
+    }
+    $('#pasteFallback').hidden = false;
+    $('#pasteArea').focus();
+  }
+
+  function importSelected() {
+    const { res, checked } = importState;
+    return res.listings.filter((_, i) => checked[i]);
+  }
+
+  function importMeta() {
+    const { source } = importState;
+    const sel = importSelected();
+    const prices = sel.map(l => l.price).sort((a, b) => a - b);
+    const med = prices.length ? C.median(prices) : null;
+    const disc = C.parseNum(settings.sourceDiscount[source]);
+    let meta = `${sel.length} retenue${sel.length > 1 ? 's' : ''} sur ${importState.res.listings.length}`;
+    if (med != null) meta += ` · médiane ${eur(Math.round(med))}`;
+    if (disc) meta += ` · décote de ${fmtCoef(disc)}${NBSP}% appliquée (prix demandés)`;
+    return meta;
+  }
+
+  function openImportSheet() {
+    const { res, source, checked } = importState;
+    const existing = draft.comps.filter(c => c.s === source).length;
+    const reasonsCount = res.listings.filter(l => l.reason).length;
+    let warn = '';
+    if (!String(draft.name || '').trim()) {
+      warn = `<p class="warn-box">Saisis le nom du modèle (en haut) pour que l'app écarte automatiquement les autres modèles.</p>`;
+    } else if (!res.relevanceUsed) {
+      warn = `<p class="warn-box">Les titres des annonces n'apparaissent pas dans le texte copié : vérifie que la recherche correspond bien à « ${esc(draft.name)} ».</p>`;
+    }
+    const rows = res.listings.map((l, i) => `
+      <label class="import-row${checked[i] ? '' : ' off'}">
+        <input type="checkbox" class="box" data-imp="${i}" ${checked[i] ? 'checked' : ''}>
+        <span class="t">${esc(l.title || 'Annonce ' + (i + 1))}
+          <small>${[l.cond ? label(CONDITIONS, l.cond) : '', l.reason ? 'écartée : ' + l.reason : ''].filter(Boolean).map(esc).join(' · ')}</small></span>
+        <strong>${eur(l.price)}</strong>
+      </label>`).join('');
+    openSheet(`${sheetHead(srcLabel(source) + ' · ' + res.listings.length + ' annonce' + (res.listings.length > 1 ? 's' : ''))}
+      <div class="sheet-body">
+        <p class="meta" id="importMeta">${esc(importMeta())}</p>
+        ${warn}
+        ${reasonsCount ? `<p class="hint" style="margin:0 0 8px">${reasonsCount} annonce${reasonsCount > 1 ? 's' : ''} écartée${reasonsCount > 1 ? 's' : ''} automatiquement (décochée${reasonsCount > 1 ? 's' : ''}). Coche ou décoche si besoin.</p>` : ''}
+        <div class="import-list">${rows}</div>
+        ${existing ? `<label class="switch-row">
+          <span><strong>Remplacer les ${existing} prix ${esc(srcLabel(source))} déjà ajoutés</strong><small>Évite de compter deux fois les mêmes annonces</small></span>
+          <input type="checkbox" class="switch" data-imp-replace ${importState.replace ? 'checked' : ''}>
+        </label>` : ''}
+        <div class="sheet-actions">
+          <button type="button" class="btn btn-primary btn-lg" data-sheet="import-confirm" id="importConfirm"></button>
+          <button type="button" class="btn btn-ghost btn-lg" data-sheet="close">Annuler</button>
+        </div>
+      </div>`);
+    updateImportButton();
+  }
+
+  function updateImportButton() {
+    const n = importSelected().length;
+    const btn = $('#importConfirm');
+    if (!btn) return;
+    btn.textContent = n ? `Utiliser ces ${n} prix` : 'Aucune annonce cochée';
+    btn.disabled = !n;
+    $('#importMeta').textContent = importMeta();
+  }
+
+  function confirmImport() {
+    const { source } = importState;
+    const add = importSelected().map(l => ({ p: l.price, s: source, c: l.cond || null, t: (l.title || '').slice(0, 60) }));
+    let comps = draft.comps.slice();
+    if (importState.replace) comps = comps.filter(c => c.s !== source);
+    const room = Math.max(0, MAX_COMPS - comps.length);
+    comps = comps.concat(add.slice(0, room));
+    draft.comps = comps;
+    persistDraft(true);
+    importState = null;
+    $('#pasteArea').value = '';
+    closeSheet();
+    renderComps();
+    renderAnalysis();
+    toast(`${Math.min(add.length, room)} prix ajoutés à l'estimation` + (add.length > room ? ` (maximum ${MAX_COMPS})` : ''));
+    setTimeout(() => $('#resultCard').scrollIntoView({ behavior: 'smooth', block: 'start' }), 150);
   }
 
   /* ---------- Checklist ---------- */
@@ -506,10 +656,14 @@
     const platformName = label(PLATFORMS, draft.platform);
     const condName = label(CONDITIONS, a.resaleCondition);
     const removed = a.est.removed;
+    const onlyManual = a.sources.every(g => g.s === 'manuel');
+    const srcTxt = a.sources.map(g => `${g.count} ${g.s === 'manuel' ? 'saisis' : srcLabel(g.s)}`).join(', ');
     const note = [
-      `Médiane des comparables ${eur(a.est.raw.median)}`,
+      onlyManual
+        ? `Médiane des ${a.est.count} prix saisis : ${eur(Math.round(a.est.raw.median))}`
+        : `${a.est.count} prix (${srcTxt}), décote et état des annonces pris en compte : médiane ${eur(Math.round(a.est.raw.median))}`,
       `état « ${condName} » ×${fmtCoef(a.est.coef)}`,
-      removed.length ? `${removed.length} valeur${removed.length > 1 ? 's' : ''} aberrante${removed.length > 1 ? 's' : ''} écartée${removed.length > 1 ? 's' : ''} (${removed.map(x => eur(x)).join(', ')})` : 'aucune valeur aberrante',
+      removed.length ? `${removed.length} valeur${removed.length > 1 ? 's' : ''} aberrante${removed.length > 1 ? 's' : ''} écartée${removed.length > 1 ? 's' : ''} (${removed.slice(0, 4).map(x => eur(Math.round(x))).join(', ')}${removed.length > 4 ? '…' : ''})` : 'aucune valeur aberrante',
     ].join(' · ');
 
     let rows = `
@@ -550,7 +704,7 @@
       repair: C.parseNum(d.repair),
       shipping: C.parseNum(d.shipping),
       travel: C.parseNum(d.travel),
-      comps: d.comps.slice(),
+      comps: d.comps.map(C.normalizeComp),
       platform: d.platform,
       repairBeforeSale: !!d.repairBeforeSale,
       checklist: { ...d.checklist },
@@ -613,7 +767,7 @@
       repair: numToField(it.repair),
       shipping: numToField(it.shipping),
       travel: numToField(it.travel),
-      comps: (it.comps || []).slice(),
+      comps: (it.comps || []).map(C.normalizeComp),
       platform: it.platform || settings.defaultPlatform,
       repairBeforeSale: it.repairBeforeSale !== false,
       checklist: { ...(it.checklist || {}) },
@@ -664,6 +818,16 @@
       renderAnalysis();
       return;
     }
+    const rs = e.target.closest('[data-remove-source]');
+    if (rs) {
+      const src = rs.dataset.removeSource;
+      draft.comps = draft.comps.filter(c => c.s !== src);
+      persistDraft();
+      renderComps();
+      renderAnalysis();
+      toast('Prix ' + srcLabel(src) + ' retirés');
+      return;
+    }
     const ss = e.target.closest('[data-save-status]');
     if (ss) {
       draft.saveStatus = ss.dataset.saveStatus;
@@ -676,6 +840,9 @@
       e.preventDefault();
       toast("Saisis d'abord le nom / modèle");
       $('#f-name').focus();
+    } else if (link) {
+      draft.lastSite = link.dataset.site;
+      persistDraft(true);
     }
   });
 
@@ -684,6 +851,19 @@
     if (document.activeElement === $('#compInput')) e.preventDefault();
   });
   $('#compAdd').addEventListener('click', addComps);
+  $('#pasteBtn').addEventListener('click', pasteFromClipboard);
+  $('#pasteAnalyze').addEventListener('click', () => {
+    const t = $('#pasteArea').value;
+    if (!t.trim()) { toast('Colle d\'abord le texte de la page'); $('#pasteArea').focus(); return; }
+    runImport(t);
+  });
+  $('#pasteArea').addEventListener('input', e => {
+    // Analyse automatique dès qu'un long texte est collé
+    if (e.inputType === 'insertFromPaste' || e.target.value.length > 200) {
+      const t = e.target.value;
+      setTimeout(() => { if ($('#pasteArea').value === t) { $('#pasteArea').blur(); runImport(t); } }, 120);
+    }
+  });
   $('#compInput').addEventListener('keydown', e => {
     if (e.key === 'Enter') { e.preventDefault(); addComps(); }
   });
@@ -784,6 +964,7 @@
     if (e.target === sheet) closeSheet(); // toucher le fond
   });
   sheet.addEventListener('close', () => {
+    importState = null;
     if (currentTab === 'stock') renderStock();
     if (currentTab === 'dashboard') renderDashboard();
   });
@@ -954,6 +1135,18 @@
       <div class="row"><span>Marge · ROI</span><strong>${pct(v.price > 0 ? profit / v.price : null)} · ${pct(cost > 0 ? profit / cost : null, { sign: true })}</strong></div>`;
   }
 
+  sheet.addEventListener('change', e => {
+    if (!importState) return;
+    const t = e.target;
+    if (t.dataset.imp != null) {
+      importState.checked[Number(t.dataset.imp)] = t.checked;
+      t.closest('.import-row').classList.toggle('off', !t.checked);
+      updateImportButton();
+    } else if (t.hasAttribute('data-imp-replace')) {
+      importState.replace = t.checked;
+    }
+  });
+
   sheet.addEventListener('input', e => {
     const form = e.target.form;
     if (!form || form.dataset.form !== 'sale') return;
@@ -1003,6 +1196,7 @@
     const id = b.dataset.id;
     switch (b.dataset.sheet) {
       case 'close': closeSheet(); break;
+      case 'import-confirm': if (importState) confirmImport(); break;
       case 'back': openItemSheet(id); break;
       case 'edit': editItem(id); break;
       case 'edit-sale': openSaleForm(id); break;
@@ -1094,6 +1288,7 @@
   function initSettingsForm() {
     $('#coefRows').innerHTML = CONDITIONS.map(([k, v]) => settingRow('coefficients.' + k, v, '×')).join('');
     $('#feeRows').innerHTML = PLATFORMS.map(([k, v]) => settingRow('fees.' + k, v, '%')).join('');
+    $('#discRows').innerHTML = SOURCES.filter(([k]) => k !== 'manuel').map(([k, v]) => settingRow('sourceDiscount.' + k, v, '%')).join('');
     $('#defaultPlatform').innerHTML = PLATFORMS.map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
     $('#version').textContent = 'Version ' + APP_VERSION + ' · données stockées uniquement sur cet appareil';
   }
@@ -1109,7 +1304,7 @@
     startCapital: [0, 1e7], loan: [0, 1e7], goal: [0, 1e7],
     targetMultiple: [1, 10], negotiationTolerance: [0, 100], offerDiscount: [0, 50],
   };
-  const limitsFor = path => LIMITS[path] || (path.startsWith('coefficients.') ? [0, 3] : [0, 100]);
+  const limitsFor = path => LIMITS[path] || (path.startsWith('coefficients.') ? [0, 3] : path.startsWith('sourceDiscount.') ? [0, 90] : [0, 100]);
 
   function renderSettings() {
     $$('[data-setting]').forEach(el => {
@@ -1138,6 +1333,7 @@
     saveSettings();
     renderPlatformOptions();
     renderSettings();
+    renderComps();
     renderAnalysis();
   }
 
@@ -1199,7 +1395,7 @@
         profit, sold ? 'réel' : (profit != null ? 'estimé' : ''),
         profit != null && salePrice ? C.round(profit / salePrice * 100, 1) : null,
         profit != null && cost ? C.round(profit / cost * 100, 1) : null,
-        (it.comps || []).map(v => String(v).replace('.', ',')).join(' | '), `${p.done}/${p.total}`, it.notes || '',
+        (it.comps || []).map(c => { const n = C.normalizeComp(c); return String(n.p).replace('.', ',') + ' (' + srcLabel(n.s) + ')'; }).join(' | '), `${p.done}/${p.total}`, it.notes || '',
       ];
     });
     shareFile(`revente-historique-${todayISO()}.csv`, 'text/csv;charset=utf-8', C.toCSV([head, ...rows]));
@@ -1218,6 +1414,7 @@
         if (!data || data.app !== 'revente' || !Array.isArray(data.items)) throw new Error('format');
         if (!confirm(`Remplacer les données actuelles par cette sauvegarde (${data.items.length} article${data.items.length > 1 ? 's' : ''}) ?`)) return;
         items = data.items;
+        items.forEach(it => { it.comps = (it.comps || []).map(C.normalizeComp); });
         settings = mergeSettings(data.settings);
         saveItems();
         saveSettings();
@@ -1243,6 +1440,13 @@
     switch (act.dataset.action) {
       case 'export-csv': exportCSV(); break;
       case 'backup': backup(); break;
+      case 'copy-code': {
+        const code = $('#shortcutCode').textContent;
+        const done = () => toast('Code copié : colle-le dans l\'action JavaScript du raccourci');
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code).then(done, () => toast('Copie impossible : sélectionne le code à la main'));
+        else toast('Copie impossible : sélectionne le code à la main');
+        break;
+      }
       case 'restore': $('#restoreFile').click(); break;
       case 'reset-settings':
         if (confirm('Rétablir tous les réglages par défaut ? Tes articles sont conservés.')) {

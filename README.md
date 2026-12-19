@@ -6,13 +6,44 @@ Application web mobile pour analyser un achat d'occasion (consoles, smartphones,
 - Installable sur l'écran d'accueil de l'iPhone, fonctionne hors ligne.
 - Mode sombre automatique, interface en français, prix en euros.
 
+## Analyse automatique des annonces (v1.1)
+
+L'app ne peut pas interroger Vinted ou Leboncoin elle-même : ces sites bloquent les requêtes venant d'autres sites, ont des protections anti-robots, et leurs conditions d'utilisation interdisent l'extraction automatique. La solution sans serveur :
+
+1. Dans l'onglet **Analyser**, saisis le modèle puis touche **Vinted**, **Leboncoin**, **eBay vendus** ou **Back Market**.
+2. Sur la page de résultats, copie tout le texte : avec le raccourci iPhone « Copier les annonces » (1 geste, voir ci-dessous) ou en sélectionnant le texte.
+3. Reviens dans l'app et touche **Coller et analyser les annonces**.
+
+L'app repère chaque annonce (prix, titre, état) et écarte automatiquement les accessoires, lots, appareils en panne, annonces « je recherche », autres modèles (Pro, Max, autre capacité…), frais de port, prix « protection incluse », prix neufs barrés, mensualités et filtres de prix. Tu vérifies la liste, tu coches ou décoches si besoin, puis tu valides.
+
+Pour l'estimation :
+- **Décote par source** : Vinted et Leboncoin affichent des prix demandés (−10 % par défaut), eBay « vendus » des prix réels (0 %), Back Market du reconditionné garanti (−20 %). Réglable dans Réglages.
+- **État de chaque annonce** (neuf, très bon, bon) : quand il est indiqué, le prix est ramené à l'équivalent « très bon état » avant d'appliquer l'état de ton appareil.
+- Les prix aberrants restants sont écartés, puis le verdict ACHETER / NÉGOCIER / PASSER est calculé comme avant, avec le prix à proposer.
+
+Tu peux combiner plusieurs sites (jusqu'à 60 prix) et toujours ajouter des prix à la main.
+
+### Créer le raccourci « Copier les annonces » (une seule fois)
+
+1. Ouvre l'app **Raccourcis**, touche **+**, nomme le raccourci **Copier les annonces**.
+2. Ajoute l'action **Exécuter JavaScript sur la page web** (cherche « JavaScript ») et remplace son code par :
+   ```js
+   completion(location.href + "\n" + document.body.innerText);
+   ```
+3. Ajoute l'action **Copier dans le presse-papiers**.
+4. Dans les détails du raccourci (ⓘ), vérifie que **Afficher dans la feuille de partage** est activé.
+5. Dans **Réglages › Apps › Raccourcis › Avancé**, active **Autoriser l'exécution de scripts**.
+
+Utilisation : sur la page de résultats dans Safari, **Partager › Copier les annonces** (autorise l'accès au site la première fois), puis « Coller et analyser » dans l'app. Fais défiler la page avant pour charger plus d'annonces.
+
 ## Contenu du dossier
 
 | Fichier | Rôle |
 |---|---|
 | `index.html` | Structure de l'app (4 onglets) |
 | `styles.css` | Design mobile-first, mode clair/sombre |
-| `js/calc.js` | Calculs : médiane, valeurs aberrantes, bénéfice, verdict, tableau de bord, CSV |
+| `js/calc.js` | Calculs : médiane, valeurs aberrantes, décotes, bénéfice, verdict, tableau de bord, CSV |
+| `js/parser.js` | Analyse du texte copié depuis Vinted, Leboncoin, eBay, Back Market |
 | `js/app.js` | Interface, stockage local, export |
 | `sw.js` | Service worker (hors ligne) |
 | `manifest.json` + `icons/` | Installation sur l'écran d'accueil |
