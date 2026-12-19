@@ -5,7 +5,7 @@
   'use strict';
 
   const C = window.Calc;
-  const APP_VERSION = '1.2.0';
+  const APP_VERSION = '1.3.0';
 
   /* ======================================================================
      Constantes
@@ -15,6 +15,7 @@
     settings: 'revente.settings.v1',
     draft: 'revente.draft.v1',
     tab: 'revente.tab.v1',
+    deals: 'revente.deals.v1',
   };
 
   const CATEGORIES = [
@@ -427,7 +428,7 @@
      Navigation par onglets
      ====================================================================== */
   let currentTab = 'analyse';
-  const TABS = ['analyse', 'stock', 'dashboard', 'settings'];
+  const TABS = ['analyse', 'deals', 'stock', 'dashboard', 'settings'];
 
   function showTab(name, opts = {}) {
     if (!TABS.includes(name)) name = 'analyse';
@@ -439,6 +440,7 @@
     });
     $('#appTitle').textContent = $('#tab-' + name).dataset.title;
     if (name === 'analyse') renderAnalysis();
+    if (name === 'deals') renderDeals();
     if (name === 'stock') renderStock();
     if (name === 'dashboard') renderDashboard();
     if (name === 'settings') renderSettings();
@@ -462,6 +464,8 @@
       }
     } else if (currentTab === 'stock') {
       box.innerHTML = '<button type="button" class="btn btn-ghost btn-sm" data-goto="analyse">+ Analyser</button>';
+    } else if (currentTab === 'deals' && deals.pool.length) {
+      box.innerHTML = `<button type="button" class="btn btn-ghost btn-sm" id="dealToggleForm" aria-controls="dealForm" aria-expanded="${dealFormOpen}">${dealFormOpen ? 'Fermer' : '+ Annonces'}</button>`;
     }
   }
 
@@ -1161,6 +1165,660 @@
   });
 
   /* ======================================================================
+     BONNES AFFAIRES (cartes à glisser)
+     ====================================================================== */
+  const MAX_POOL = 300;
+  const MAX_HIST = 50;
+  const SWIPE_T = 90; // distance (px) à partir de laquelle un glissement compte
+  const DEAL_SITES = {
+    e: [['vinted', 'Vinted'], ['leboncoin', 'Leboncoin'], ['ebay', 'eBay']],
+    v: [['leboncoin', 'Leboncoin'], ['autoscout24_fr', 'AutoScout24.fr'], ['autoscout24_de', 'AutoScout24.de'], ['mobilede', 'mobile.de']],
+  };
+  const DE_SOURCES = ['autoscout24_de', 'mobilede'];
+
+  function newDeals() {
+    return {
+      q: { name: '', category: draft.category || 'smartphone', fuel: '', gearbox: '', extras: '', yearFrom: '', yearTo: '', kmMax: '' },
+      poolName: '',
+      poolCategory: '',
+      pool: [],
+      seen: {},
+      hist: [],
+      filter: 'good',
+      lastSite: '',
+    };
+  }
+
+  function loadDeals() {
+    const d = newDeals();
+    const s = load(KEYS.deals, null);
+    if (!s || typeof s !== 'object') return d;
+    return {
+      ...d, ...s,
+      q: { ...d.q, ...(s.q && typeof s.q === 'object' ? s.q : {}) },
+      pool: Array.isArray(s.pool) ? s.pool.filter(l => l && l.k && C.parseNum(l.p) > 0) : [],
+      seen: s.seen && typeof s.seen === 'object' ? s.seen : {},
+      hist: Array.isArray(s.hist) ? s.hist : [],
+      filter: s.filter === 'all' ? 'all' : 'good',
+    };
+  }
+
+  let deals = loadDeals();
+  let dealsTimer;
+  function saveDeals(now) {
+    clearTimeout(dealsTimer);
+    if (now) store(KEYS.deals, deals);
+    else dealsTimer = setTimeout(() => store(KEYS.deals, deals), 300);
+  }
+
+  let dealFormOpen = false;
+  let deckFront = null;   // annonce remise en tête après « annuler »
+  let deciding = false;
+  let poolRev = 0;
+  let dealCache = null;
+
+  const dealCategory = () => deals.poolCategory || deals.q.category;
+  const poolByKey = k => deals.pool.find(l => l.k === k);
+
+  function dealOpts() {
+    const cat = dealCategory();
+    const plats = platformsFor(cat).map(p => p[0]);
+    return {
+      category: cat,
+      extras: C.parseNum(deals.q.extras),
+      platform: plats.includes(settings.defaultPlatform) ? settings.defaultPlatform : plats[0],
+      condition: 'tres_bon',
+    };
+  }
+
+  /** Évaluations (mises en cache tant que les annonces, les frais et les réglages ne changent pas). */
+  function dealEvals() {
+    const opts = dealOpts();
+    const sig = poolRev + '|' + deals.pool.length + '|' + JSON.stringify(opts) + '|' + JSON.stringify(settings);
+    if (dealCache && dealCache.sig === sig) return dealCache;
+    const list = C.evaluateDeals(deals.pool, opts, settings);
+    const valid = deals.pool.filter(l => !l.r);
+    const prices = valid.map(l => C.parseNum(l.p)).sort((a, b) => a - b);
+    dealCache = {
+      sig, list,
+      good: list.filter(e => e.a.verdict !== 'passer'),
+      valid: valid.length,
+      median: prices.length ? C.median(prices) : null,
+    };
+    return dealCache;
+  }
+
+  function currentDeck() {
+    const ev = dealEvals();
+    const src = deals.filter === 'all' ? ev.list : ev.good;
+    let deck = src.filter(e => !deals.seen[e.k]);
+    if (deckFront && !deals.seen[deckFront]) {
+      const f = ev.list.find(e => e.k === deckFront);
+      if (f) deck = [f].concat(deck.filter(e => e.k !== deckFront));
+    }
+    return deck;
+  }
+
+  /** Clé unique d'une annonce : son lien (sans paramètres de suivi), sinon site + prix + titre. */
+  function dealKey(l, src) {
+    if (l.url) {
+      try {
+        const u = new URL(l.url);
+        const id = u.searchParams.get('id');
+        return 'u:' + u.hostname.replace(/^www\./, '') + u.pathname.replace(/\/+$/, '') + (id ? '?id=' + id : '');
+      } catch (e) { /* lien invalide : clé texte */ }
+    }
+    return 's:' + src + ':' + Math.round(l.price) + ':' + norm(l.title).replace(/[^a-z0-9]+/g, ' ').trim().slice(0, 60);
+  }
+
+  function dealUrl(site, q) {
+    const name = String(q.name || '').trim();
+    const e = encodeURIComponent(name);
+    const car = isCar(q.category);
+    const yf = C.parseIntLoose(q.yearFrom);
+    const yt = C.parseIntLoose(q.yearTo);
+    const from = yf >= 1950 && yf <= 2100 ? yf : null;
+    const to = yt >= 1950 && yt <= 2100 ? yt : null;
+    const kmMax = C.parseIntLoose(q.kmMax) || null;
+    switch (site) {
+      case 'vinted': return 'https://www.vinted.fr/catalog?search_text=' + e + '&order=newest_first';
+      case 'ebay': return 'https://www.ebay.fr/sch/i.html?_nkw=' + e + '&_sop=10&LH_BIN=1';
+      case 'leboncoin':
+        return 'https://www.leboncoin.fr/recherche?' + (car ? 'category=2&' : '') + 'text=' + e
+          + (car && (from || to) ? '&regdate=' + (from || 'min') + '-' + (to || 'max') : '')
+          + (car && kmMax ? '&mileage=min-' + kmMax : '')
+          + '&sort=time&order=desc';
+      case 'autoscout24_fr':
+      case 'autoscout24_de': {
+        const fr = site === 'autoscout24_fr';
+        const mk = parseMake(name);
+        const path = mk ? '/' + mk.slug + (mk.model ? '/' + mk.model : '') : '';
+        return 'https://www.autoscout24.' + (fr ? 'fr' : 'de') + '/lst' + path
+          + '?atype=C&cy=' + (fr ? 'F' : 'D') + '&damaged_listing=exclude&desc=1&sort=age&ustate=N%2CU'
+          + (from ? '&fregfrom=' + from : '') + (to ? '&fregto=' + to : '') + (kmMax ? '&kmto=' + kmMax : '');
+      }
+      case 'mobilede': {
+        const mk = parseMake(name);
+        return 'https://suchen.mobile.de/fahrzeuge/search.html?isSearchRequest=true&s=Car&vc=Car&dam=false&sb=doc&od=down'
+          + (mk && mk.mobileId ? '&ms=' + mk.mobileId + '%3B%3B%3B' : '')
+          + (from || to ? '&fr=' + (from || '') + '%3A' + (to || '') : '')
+          + (kmMax ? '&ml=%3A' + kmMax : '');
+      }
+      default: return '#';
+    }
+  }
+
+  /* ---------- Formulaire de recherche ---------- */
+  function initDealForm() {
+    $('#d-category').innerHTML = CATEGORIES.map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
+    $('#d-fuel').innerHTML = FUELS.map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
+    $('#d-gearbox').innerHTML = GEARBOXES.map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
+    fillDealForm();
+  }
+
+  function fillDealForm() {
+    $$('[data-deal]').forEach(el => { el.value = deals.q[el.dataset.deal] == null ? '' : deals.q[el.dataset.deal]; });
+    renderDealCategory();
+  }
+
+  function renderDealCategory() {
+    const car = isCar(deals.q.category);
+    $('#dealCarFields').hidden = !car;
+    $('#d-name').placeholder = car ? 'ex. Peugeot 208 1.2 PureTech' : 'ex. Nintendo Switch OLED';
+    $('#dealExtrasHint').textContent = car
+      ? "Ajoutés au prix de chaque voiture : trajet pour aller la chercher, carte grise, contrôle technique…"
+      : "Ajoutés au prix de chaque annonce : envoi, petites pièces… (la protection acheteurs Vinted est déjà comptée).";
+    const kind = car ? 'v' : 'e';
+    const box = $('#dealLinks');
+    if (box.dataset.kind !== kind) {
+      box.dataset.kind = kind;
+      box.innerHTML = DEAL_SITES[kind].map(([k, v]) =>
+        `<a class="btn btn-secondary" data-site="${k}" target="_blank" rel="noopener">${esc(v)} <span aria-hidden="true">↗</span></a>`).join('');
+    }
+    updateDealLinks();
+  }
+
+  function updateDealLinks() {
+    const has = !!String(deals.q.name || '').trim();
+    $$('#dealLinks [data-site]').forEach(a => {
+      a.href = dealUrl(a.dataset.site, deals.q);
+      a.setAttribute('aria-disabled', String(!has));
+    });
+  }
+
+  $('#tab-deals').addEventListener('input', e => {
+    const el = e.target.closest('[data-deal]');
+    if (!el) return;
+    deals.q[el.dataset.deal] = el.value;
+    if (el.dataset.deal === 'category') renderDealCategory();
+    else updateDealLinks();
+    if (el.dataset.deal === 'extras' && deals.pool.length) renderDeck();
+    saveDeals();
+  });
+  $('#dealLinks').addEventListener('click', e => {
+    const a = e.target.closest('[data-site]');
+    if (!a) return;
+    if (!String(deals.q.name || '').trim()) {
+      e.preventDefault();
+      toast("Saisis d'abord le modèle recherché");
+      $('#d-name').focus();
+      return;
+    }
+    deals.lastSite = a.dataset.site;
+    saveDeals(true);
+  });
+
+  /* ---------- Ajout d'une page d'annonces ---------- */
+  function addDealPage(text) {
+    const q = deals.q;
+    const name = String(q.name || '').trim();
+    if (!name) {
+      toast("Saisis d'abord le modèle recherché", 3000);
+      $('#d-name').focus();
+      return false;
+    }
+    let fresh = !deals.pool.length;
+    if (deals.pool.length && (norm(name) !== norm(deals.poolName) || q.category !== deals.poolCategory)) {
+      fresh = confirm(`Le modèle a changé (« ${deals.poolName} » → « ${name} »).\n\nOK : repartir de zéro avec « ${name} ».\nAnnuler : ajouter ces annonces à la liste actuelle.`);
+    }
+    const car = isCar(q.category);
+    const year = v => { const y = C.parseIntLoose(v); return y >= 1950 && y <= 2100 ? y : null; };
+    const res = Parser.parseListings(text, {
+      query: name,
+      siteHint: deals.lastSite,
+      vehicle: car,
+      fuel: car ? q.fuel || null : null,
+      gearbox: car ? q.gearbox || null : null,
+      yearFrom: car ? year(q.yearFrom) : null,
+      yearTo: car ? year(q.yearTo) : null,
+      kmMax: car ? C.parseIntLoose(q.kmMax) || null : null,
+    });
+    if (!res.listings.length) {
+      toast("Aucune annonce trouvée dans le texte copié. Copie une page de résultats.", 4000);
+      return false;
+    }
+    const src = Parser.sourceKey(res);
+    if (fresh) {
+      deals.pool = [];
+      deals.seen = {};
+      deals.hist = [];
+      deckFront = null;
+    }
+    deals.poolName = name;
+    deals.poolCategory = q.category;
+    deals.lastSite = res.site;
+    const byKey = new Map(deals.pool.map(l => [l.k, l]));
+    const now = Date.now();
+    let added = 0;
+    const addedKeys = [];
+    res.listings.forEach((l, i) => {
+      const k = dealKey(l, src);
+      const o = { k, p: l.price, t: (l.title || '').slice(0, 90), s: src, c: l.cond || null, r: l.reason || null, at: now - i };
+      if (l.incl) o.incl = l.incl;
+      if (l.url) o.u = l.url;
+      if (l.img) o.i = l.img;
+      if (res.vehicle) Object.assign(o, { y: l.year || null, km: l.km != null ? l.km : null, f: l.fuel || null, g: l.gearbox || null });
+      const prev = byKey.get(k);
+      if (prev) Object.assign(prev, o, { at: prev.at });
+      else { byKey.set(k, o); added++; addedKeys.push(k); }
+    });
+    deals.pool = Array.from(byKey.values()).sort((a, b) => b.at - a.at).slice(0, MAX_POOL);
+    const inPool = new Set(deals.pool.map(l => l.k));
+    Object.keys(deals.seen).forEach(k => { if (!inPool.has(k)) delete deals.seen[k]; });
+    poolRev++;
+    saveDeals(true);
+    dealFormOpen = false;
+    $('#dealPasteArea').value = '';
+    $('#dealPasteFallback').hidden = true;
+
+    const ev = dealEvals();
+    const newGood = ev.good.filter(e => addedKeys.includes(e.k)).length;
+    const skipped = res.listings.filter(l => l.reason).length;
+    let msg = added ? `${added} nouvelle${added > 1 ? 's' : ''} annonce${added > 1 ? 's' : ''}` : 'Aucune nouvelle annonce';
+    if (ev.valid >= 4) msg += ` · ${newGood} bonne${newGood > 1 ? 's' : ''} affaire${newGood > 1 ? 's' : ''}`;
+    if (skipped) msg += ` · ${skipped} écartée${skipped > 1 ? 's' : ''}`;
+    toast(msg, 3500);
+    renderDeals();
+    window.scrollTo(0, 0);
+    return true;
+  }
+
+  async function dealPaste() {
+    if (navigator.clipboard && navigator.clipboard.readText) {
+      try {
+        const text = await navigator.clipboard.readText();
+        if (text && text.trim()) { addDealPage(text); return; }
+        toast("Le presse-papiers est vide : copie d'abord une page d'annonces", 3500);
+      } catch (err) { /* accès refusé : zone de collage */ }
+    }
+    $('#dealPasteFallback').hidden = false;
+    $('#dealPasteArea').focus();
+  }
+
+  $('#dealPasteBtn').addEventListener('click', dealPaste);
+  $('#dealPasteAnalyze').addEventListener('click', () => {
+    const t = $('#dealPasteArea').value;
+    if (!t.trim()) { toast("Colle d'abord le texte de la page"); return; }
+    addDealPage(t);
+  });
+  $('#appbarActions').addEventListener('click', e => {
+    if (!e.target.closest('#dealToggleForm')) return;
+    dealFormOpen = !dealFormOpen;
+    renderDeals();
+    if (dealFormOpen) $('#dealForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+  $('#dealReset').addEventListener('click', () => {
+    if (!confirm(`Vider les ${deals.pool.length} annonces de « ${deals.poolName} » ? Les articles déjà gardés restent dans le stock.`)) return;
+    deals.pool = [];
+    deals.seen = {};
+    deals.hist = [];
+    deals.poolName = '';
+    deals.poolCategory = '';
+    deckFront = null;
+    poolRev++;
+    saveDeals(true);
+    dealFormOpen = false;
+    renderDeals();
+    $('#d-name').focus();
+  });
+  $('#dealFilter').addEventListener('click', e => {
+    const b = e.target.closest('[data-deal-filter]');
+    if (!b) return;
+    deals.filter = b.dataset.dealFilter;
+    saveDeals();
+    renderDeck();
+  });
+
+  /* ---------- Affichage ---------- */
+  function renderDeals() {
+    const has = deals.pool.length > 0;
+    const formOpen = !has || dealFormOpen;
+    $('#dealForm').hidden = !formOpen;
+    $('#dealSummary').hidden = !has;
+    $('#dealDeckWrap').hidden = !has;
+    $('#dealReset').hidden = !has;
+    $('#dealFormTitle').textContent = has ? 'Ajouter des annonces' : 'Que cherches-tu ?';
+    if (currentTab === 'deals') renderAppbar();
+    if (has) renderDeck();
+  }
+
+  function dealSummaryMeta(ev) {
+    const kept = Object.values(deals.seen).filter(v => v === 'l').length;
+    const parts = [`${deals.pool.length} annonce${deals.pool.length > 1 ? 's' : ''}`];
+    if (ev.median != null) parts.push('médiane ' + eur(Math.round(ev.median)));
+    if (kept) parts.push(`${kept} gardée${kept > 1 ? 's' : ''}`);
+    return parts.join(' · ');
+  }
+
+  function dealCardHTML(e, l, cls) {
+    const a = e.a;
+    const car = isCar(dealCategory());
+    const names = { acheter: 'ACHETER', negocier: 'NÉGOCIER', passer: 'PASSER' };
+    const vExtra = a.verdict === 'negocier' ? ' · offre ' + eur(a.offer) : ' · ' + eur(a.profit, { sign: true });
+    const specs = car
+      ? (carSpecs(l) || 'Année et km non trouvés')
+      : (l.c ? label(CONDITIONS, l.c) : 'État non précisé');
+    const priceNote = l.incl && e.price === l.incl ? 'tout compris' : (a.extras ? '+ ' + eur(a.extras) + ' frais' : 'prix affiché');
+    let note = '';
+    if (a.verdict === 'negocier') {
+      note = `<p class="dc-note">Propose <strong>${eur(a.offer)}</strong> (maximum ${eur(a.maxBuy)}) : bénéfice ${eur(e.profitAtOffer, { sign: true })}</p>`;
+    } else if (a.verdict === 'passer' && a.maxBuy > 0) {
+      note = `<p class="dc-note">Trop cher : il faudrait l'avoir à ${eur(a.maxBuy)} au plus (−${pct(a.discountNeeded)}).</p>`;
+    } else if (a.verdict === 'acheter') {
+      note = `<p class="dc-note">Achète jusqu'à ${eur(a.maxBuy)} pour garder ta marge ×${fmtCoef(a.multiple)}.</p>`;
+    }
+    if (e.suspect) note += '<p class="dc-note dc-warn">Prix bien plus bas que les autres : vérifie que ce n\'est pas une arnaque, une panne ou une pièce manquante.</p>';
+    if (car && DE_SOURCES.includes(l.s)) note += '<p class="dc-note dc-info">Voiture en Allemagne : ajoute le transport et l\'immatriculation (frais par achat).</p>';
+    const photo = l.i
+      ? `<img src="${esc(l.i)}" alt="" referrerpolicy="no-referrer" draggable="false" decoding="async">`
+      : '';
+    const link = l.u
+      ? `<a class="btn btn-secondary dc-link" href="${esc(l.u)}" target="_blank" rel="noopener noreferrer">Voir l'annonce <span aria-hidden="true">↗</span></a>`
+      : '<p class="dc-nolink">Pas de lien : mets à jour le raccourci « Copier les annonces » (Réglages).</p>';
+    return `<article class="deal-card ${cls}" data-k="${esc(e.k)}" aria-label="${esc((l.t || 'Annonce') + ', ' + eur(e.price) + ', ' + names[a.verdict])}">
+      <div class="dc-photo"><span class="dc-ph" aria-hidden="true">${esc(srcShort(l.s))}</span>${photo}
+        <span class="dc-src">${esc(srcShort(l.s))}</span>
+        <span class="dc-stamp keep" aria-hidden="true">GARDER</span><span class="dc-stamp pass" aria-hidden="true">PASSER</span>
+      </div>
+      <div class="dc-body">
+        <span class="dc-verdict v-${a.verdict}">${names[a.verdict]}${vExtra}</span>
+        <h3 class="dc-title">${esc(l.t || 'Annonce sans titre')}</h3>
+        <p class="dc-specs">${esc(specs)}</p>
+        <div class="dc-prices">
+          <div><small>Prix</small><strong>${eur(e.price)}</strong><small>${esc(priceNote)}</small></div>
+          <div><small>Revente ≈</small><strong>${eur(a.sale)}</strong><small>${nf0.format(a.est.low)}–${nf0.format(a.est.high)}${NBSP}€</small></div>
+          <div><small>Bénéfice</small><strong class="${signClass(a.profit)}">${eur(a.profit, { sign: true })}</strong><small>ROI ${pct(a.roi, { sign: true })}</small></div>
+        </div>
+        ${note}
+        ${link}
+      </div>
+    </article>`;
+  }
+
+  function renderDeck() {
+    const ev = dealEvals();
+    const deck = currentDeck();
+    $('#dealSumTitle').textContent = deals.poolName || 'Recherche';
+    $('#dealSumMeta').textContent = dealSummaryMeta(ev);
+    const goodLeft = ev.good.filter(e => !deals.seen[e.k]).length;
+    const allLeft = ev.list.filter(e => !deals.seen[e.k]).length;
+    $$('#dealFilter [data-deal-filter]').forEach(b => {
+      const f = b.dataset.dealFilter;
+      b.setAttribute('aria-checked', String(deals.filter === f));
+      b.textContent = f === 'good' ? `Bonnes affaires (${goodLeft})` : `Toutes (${allLeft})`;
+    });
+    const box = $('#deck');
+    const empty = $('#deckEmpty');
+    $$('[data-deal-act="undo"]').forEach(b => { b.disabled = !deals.hist.length; });
+    if (!deck.length) {
+      box.innerHTML = '';
+      box.hidden = true;
+      $$('[data-deal-act="pass"], [data-deal-act="keep"]').forEach(b => { b.disabled = true; });
+      empty.hidden = false;
+      empty.innerHTML = deckEmptyHTML(ev, goodLeft, allLeft);
+      return;
+    }
+    empty.hidden = true;
+    box.hidden = false;
+    $$('[data-deal-act="pass"], [data-deal-act="keep"]').forEach(b => { b.disabled = false; });
+    box.innerHTML = deck.slice(0, 2).map((e, i) => dealCardHTML(e, poolByKey(e.k) || {}, i === 0 ? 'top' : 'next')).join('');
+    // La carte suivante a la même hauteur : seul son bord dépasse, comme une pile
+    const topCard = box.querySelector('.deal-card.top');
+    const nextCard = box.querySelector('.deal-card.next');
+    if (topCard && nextCard) nextCard.style.height = topCard.offsetHeight + 'px';
+    $$('img', box).forEach(img => img.addEventListener('error', () => img.remove(), { once: true }));
+  }
+
+  function deckEmptyHTML(ev, goodLeft, allLeft) {
+    const addBtn = '<button type="button" class="btn btn-primary btn-lg" data-deal-act="more">Ajouter des annonces</button>';
+    if (ev.valid < 4) {
+      return `<p><strong>Pas assez d'annonces comparables (${ev.valid}).</strong></p>
+        <p class="hint">Il en faut au moins 4 du même modèle pour estimer le prix du marché. Colle une autre page de résultats ou un autre site.</p>${addBtn}`;
+    }
+    if (deals.filter === 'good' && allLeft > 0) {
+      const seenGood = ev.good.length - goodLeft;
+      const best = ev.list.find(e => !deals.seen[e.k]);
+      const bl = best && poolByKey(best.k);
+      const head = ev.good.length === 0
+        ? `<p><strong>Aucune bonne affaire parmi ces ${deals.pool.length} annonces pour l'instant.</strong></p>`
+        : `<p><strong>Tu as vu les ${seenGood} bonne${seenGood > 1 ? 's' : ''} affaire${seenGood > 1 ? 's' : ''}.</strong></p>`;
+      const near = best && bl && best.a.maxBuy > 0
+        ? `<p class="hint">La plus proche : « ${esc(bl.t || 'annonce')} » à ${eur(best.price)}, à négocier vers ${eur(best.a.maxBuy)} (−${pct(best.a.discountNeeded)}).</p>`
+        : '';
+      return `${head}${near}
+        <p class="hint">Les bonnes affaires partent vite : reviens régulièrement et colle la page « plus récentes » pour voir les nouvelles annonces.</p>
+        <div class="stack">${addBtn}<button type="button" class="btn btn-secondary btn-lg" data-deal-act="show-all">Voir les ${allLeft} autres annonces</button></div>`;
+    }
+    const kept = Object.values(deals.seen).filter(v => v === 'l').length;
+    return `<p><strong>Tu as tout vu !</strong></p>
+      <p class="hint">${kept ? `${kept} annonce${kept > 1 ? 's' : ''} gardée${kept > 1 ? 's' : ''} : retrouve-les dans le Stock (« à acheter »).` : "Aucune annonce gardée pour l'instant."}</p>
+      <div class="stack">${addBtn}<button type="button" class="btn btn-secondary btn-lg" data-deal-act="restart">Revoir les annonces passées</button></div>`;
+  }
+
+  /* ---------- Garder / passer / annuler ---------- */
+  function pickComps(others) {
+    const sorted = others.slice().sort((a, b) => a.p - b.p);
+    if (sorted.length <= MAX_COMPS) return sorted;
+    const step = sorted.length / MAX_COMPS;
+    const out = [];
+    for (let i = 0; i < MAX_COMPS; i++) out.push(sorted[Math.floor(i * step)]);
+    return out;
+  }
+
+  function dealToStock(e, l) {
+    const now = new Date().toISOString();
+    const cat = dealCategory();
+    const car = isCar(cat);
+    const opts = dealOpts();
+    const others = deals.pool.filter(x => !x.r && x.k !== l.k);
+    const it = {
+      id: uid(), createdAt: now, updatedAt: now,
+      status: 'a_acheter', paidPrice: null, purchaseDate: null, sale: null,
+      name: l.t || deals.poolName || 'Annonce',
+      category: cat,
+      condition: l.c || 'tres_bon',
+      price: e.price,
+      repair: 0,
+      shipping: opts.extras,
+      travel: 0,
+      admin: 0,
+      comps: pickComps(others).map(x => C.normalizeComp({ p: x.p, s: x.s, c: x.c, t: (x.t || '').slice(0, 60), y: x.y, k: x.km, f: x.f, g: x.g })),
+      platform: opts.platform,
+      repairBeforeSale: true,
+      checklist: {},
+      notes: `Trouvée dans Bonnes affaires (${srcLabel(l.s)})` + (e.a.verdict === 'negocier' ? ` · offre conseillée ${eur(e.a.offer)}` : ''),
+      year: car && l.y ? l.y : null,
+      km: car && l.km != null ? l.km : null,
+      fuel: car ? l.f || '' : '',
+      gearbox: car ? l.g || '' : '',
+      import: car && DE_SOURCES.includes(l.s),
+      url: l.u || '',
+      img: l.i || '',
+    };
+    items.unshift(it);
+    saveItems();
+    return it.id;
+  }
+
+  function applyDecision(e, kind) {
+    const l = poolByKey(e.k);
+    if (!l) return;
+    const id = kind === 'l' ? dealToStock(e, l) : null;
+    deals.seen[e.k] = kind;
+    deals.hist.push({ k: e.k, a: kind, id });
+    if (deals.hist.length > MAX_HIST) deals.hist.shift();
+    if (deckFront === e.k) deckFront = null;
+    saveDeals(true);
+    if (kind === 'l') toast('Ajoutée au stock (à acheter)');
+    renderDeck();
+  }
+
+  function dealDecide(kind) {
+    if (deciding) return;
+    const card = $('#deck .deal-card.top');
+    const e = currentDeck()[0];
+    if (!card || !e) return;
+    flyOut(card, kind, () => applyDecision(e, kind));
+  }
+
+  function dealUndo() {
+    const h = deals.hist.pop();
+    if (!h) return;
+    delete deals.seen[h.k];
+    let msg = 'Choix annulé';
+    if (h.id) {
+      const it = items.find(x => x.id === h.id);
+      if (it && it.status === 'a_acheter') {
+        items = items.filter(x => x.id !== h.id);
+        saveItems();
+        msg = 'Retirée du stock';
+      }
+    }
+    deckFront = h.k;
+    saveDeals(true);
+    renderDeck();
+    toast(msg);
+  }
+
+  /* ---------- Glisser la carte ---------- */
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const deckEl = $('#deck');
+  let drag = null;
+
+  function setCardOffset(card, dx) {
+    card.style.transform = `translateX(${dx}px) rotate(${dx * 0.06}deg)`;
+    const p = Math.max(-1, Math.min(1, dx / SWIPE_T));
+    card.querySelector('.dc-stamp.keep').style.opacity = String(Math.max(0, p));
+    card.querySelector('.dc-stamp.pass').style.opacity = String(Math.max(0, -p));
+    const next = deckEl.querySelector('.deal-card.next');
+    if (next) {
+      next.style.transform = `translateY(${10 - 10 * Math.abs(p)}px) scale(${0.95 + 0.05 * Math.abs(p)})`;
+      next.querySelector('.dc-body').style.opacity = String(Math.abs(p));
+    }
+  }
+
+  function resetCard(card) {
+    card.classList.remove('dragging');
+    card.style.transform = '';
+    card.querySelectorAll('.dc-stamp').forEach(s => { s.style.opacity = ''; });
+    const next = deckEl.querySelector('.deal-card.next');
+    if (next) {
+      next.style.transform = '';
+      next.querySelector('.dc-body').style.opacity = '';
+    }
+  }
+
+  function flyOut(card, kind, done) {
+    deciding = true;
+    const dir = kind === 'l' ? 1 : -1;
+    card.classList.remove('dragging');
+    card.classList.add('leaving');
+    card.querySelector(kind === 'l' ? '.dc-stamp.keep' : '.dc-stamp.pass').style.opacity = '1';
+    const next = deckEl.querySelector('.deal-card.next');
+    if (next) {
+      next.style.transform = 'none';
+      next.querySelector('.dc-body').style.opacity = '1';
+    }
+    const finish = () => { deciding = false; done(); };
+    if (reduceMotion) { finish(); return; }
+    requestAnimationFrame(() => {
+      card.style.transform = `translateX(${dir * (window.innerWidth + 120)}px) rotate(${dir * 22}deg)`;
+      card.style.opacity = '0';
+    });
+    setTimeout(finish, 260);
+  }
+
+  deckEl.addEventListener('pointerdown', e => {
+    const card = e.target.closest('.deal-card.top');
+    if (!card || deciding || (e.pointerType === 'mouse' && e.button !== 0) || e.target.closest('a, button')) return;
+    drag = { card, id: e.pointerId, x0: e.clientX, y0: e.clientY, dx: 0, active: false };
+  });
+  deckEl.addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.x0;
+    const dy = e.clientY - drag.y0;
+    if (!drag.active) {
+      if (Math.abs(dx) < 10) {
+        if (Math.abs(dy) > 12) drag = null; // défilement vertical
+        return;
+      }
+      drag.active = true;
+      drag.card.classList.add('dragging');
+      try { drag.card.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    }
+    drag.dx = dx;
+    setCardOffset(drag.card, dx);
+  });
+  const endDrag = e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const d = drag;
+    drag = null;
+    if (!d.active) return;
+    if (e.type === 'pointerup' && Math.abs(d.dx) >= SWIPE_T) {
+      const ev = currentDeck()[0];
+      if (ev) { flyOut(d.card, d.dx > 0 ? 'l' : 'p', () => applyDecision(ev, d.dx > 0 ? 'l' : 'p')); return; }
+    }
+    resetCard(d.card);
+  };
+  deckEl.addEventListener('pointerup', endDrag);
+  deckEl.addEventListener('pointercancel', endDrag);
+  // Empêche le « clic » qui suit un glissement d'ouvrir le lien
+  deckEl.addEventListener('dragstart', e => e.preventDefault());
+
+  $('#tab-deals').addEventListener('click', e => {
+    const b = e.target.closest('[data-deal-act]');
+    if (!b || b.disabled) return;
+    switch (b.dataset.dealAct) {
+      case 'pass': dealDecide('p'); break;
+      case 'keep': dealDecide('l'); break;
+      case 'undo': dealUndo(); break;
+      case 'more':
+        dealFormOpen = true;
+        renderDeals();
+        $('#dealForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        break;
+      case 'show-all':
+        deals.filter = 'all';
+        saveDeals();
+        renderDeck();
+        break;
+      case 'restart':
+        Object.keys(deals.seen).forEach(k => { if (deals.seen[k] === 'p') delete deals.seen[k]; });
+        deals.hist = deals.hist.filter(h => h.a === 'l');
+        saveDeals(true);
+        renderDeck();
+        break;
+    }
+  });
+
+  document.addEventListener('keydown', e => {
+    if (currentTab !== 'deals' || sheet.open || isTextField(document.activeElement) || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === 'ArrowRight') { e.preventDefault(); dealDecide('l'); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); dealDecide('p'); }
+    else if (e.key === 'Backspace' || (e.key === 'z' && !e.shiftKey)) { e.preventDefault(); dealUndo(); }
+  });
+
+  /* ======================================================================
      Feuille de détail (dialog)
      ====================================================================== */
   const sheet = $('#sheet');
@@ -1237,6 +1895,7 @@
         <div class="rows">${rows}</div>
         ${it.notes ? `<p class="notes">${esc(it.notes)}</p>` : ''}
         <div class="sheet-actions">
+          ${it.url ? `<a class="btn btn-primary btn-lg" href="${esc(it.url)}" target="_blank" rel="noopener noreferrer">Voir l'annonce <span aria-hidden="true">↗</span></a>` : ''}
           ${sold ? `<button type="button" class="btn btn-secondary btn-lg" data-sheet="edit-sale" data-id="${it.id}">Modifier la vente</button>` : ''}
           ${paid && !sold ? `<button type="button" class="btn btn-secondary btn-lg" data-sheet="edit-buy" data-id="${it.id}">Modifier le prix payé</button>` : ''}
           <button type="button" class="btn btn-secondary btn-lg" data-sheet="edit" data-id="${it.id}">Modifier l'analyse</button>
@@ -1604,7 +2263,7 @@
     const head = ['Ajouté le', 'Nom', 'Catégorie', 'Année', 'Kilométrage', 'Carburant', 'Boîte', 'État', 'Statut', 'Prix demandé', 'Prix payé', 'Date achat',
       'Réparation', 'Envoi / transport', 'Déplacement', 'Papiers', 'Coût total', 'Revente estimée', 'Plateforme',
       'Prix de vente', 'Frais plateforme', 'Envoi vente', 'Date vente', 'Bénéfice', 'Type de bénéfice',
-      'Marge %', 'ROI %', 'Comparables', 'Checklist', 'Notes'];
+      'Marge %', 'ROI %', 'Comparables', 'Checklist', 'Notes', 'Lien annonce'];
     const rows = items.slice().sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt))).map(it => {
       const cost = C.itemCost(it);
       const a = C.itemEstimate(it, settings);
@@ -1623,7 +2282,7 @@
         profit, sold ? 'réel' : (profit != null ? 'estimé' : ''),
         profit != null && salePrice ? C.round(profit / salePrice * 100, 1) : null,
         profit != null && cost ? C.round(profit / cost * 100, 1) : null,
-        (it.comps || []).map(c => { const n = C.normalizeComp(c); return String(n.p).replace('.', ',') + ' (' + srcLabel(n.s) + ')'; }).join(' | '), `${p.done}/${p.total}`, it.notes || '',
+        (it.comps || []).map(c => { const n = C.normalizeComp(c); return String(n.p).replace('.', ',') + ' (' + srcLabel(n.s) + ')'; }).join(' | '), `${p.done}/${p.total}`, it.notes || '', it.url || '',
       ];
     });
     shareFile(`revente-historique-${todayISO()}.csv`, 'text/csv;charset=utf-8', C.toCSV([head, ...rows]));
@@ -1690,9 +2349,13 @@
           items = [];
           settings = defaultSettings();
           draft = newDraft();
+          deals = newDeals();
+          poolRev++;
           saveItems();
           saveSettings();
           persistDraft(true);
+          saveDeals(true);
+          fillDealForm();
           renderPlatformOptions();
           fillForm();
           renderSettings();
@@ -1770,6 +2433,7 @@
   $('#storageWarning').hidden = storageOK;
 
   initAnalyseForm();
+  initDealForm();
   initSettingsForm();
   fillForm();
   let startTab = 'analyse';

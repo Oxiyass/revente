@@ -85,9 +85,12 @@
   }
 
   function detectSite(ntext, hint) {
+    const first = ntext.slice(0, 400).split('\n')[0];
     const head = ntext.slice(0, 400);
     let found = null;
-    for (const [id, re] of SITE_PATTERNS) if (re.test(head)) { found = id; break; } // URL en tête (raccourci)
+    // URL de la page en tête (raccourci), puis début du texte
+    if (/^\s*https?:\/\//.test(first)) for (const [id, re] of SITE_PATTERNS) if (re.test(first)) { found = id; break; }
+    if (!found) for (const [id, re] of SITE_PATTERNS) if (re.test(head)) { found = id; break; }
     if (!found) {
       let bestCount = 0;
       for (const [id, re] of SITE_PATTERNS) {
@@ -329,6 +332,12 @@
   /* ---------- Format « fiches » (raccourci : une fiche par annonce) ---------- */
   const RE_SEP = /^\s*-{4,}\s*$/;
 
+  // Lignes ajoutées par le raccourci : lien, photo et titre complet de l'annonce
+  const RE_META = /^\s*@@(URL|IMG|TITLE)\s+(.*)$/;
+  const RE_TITLE_CUT = /,\s*(marque|brand|etat|état|taille|size|condition|couleur|colou?r)\s*:/i;
+  const RE_INCL = /^\s*(incl|inclu|tout compris|avec (la )?protection|protection acheteurs? incluse)/;
+  const safeUrl = u => (/^https?:\/\/[^\s"'<>]+$/.test(u) ? u.slice(0, 600) : '');
+
   function parseBlocks(rawLines, cfg) {
     const blocks = [];
     let cur = [];
@@ -337,10 +346,29 @@
     });
     blocks.push(cur);
     const out = [];
-    blocks.forEach(lines => {
+    blocks.forEach(allLines => {
+      const meta = {};
+      const lines = allLines.filter(l => {
+        const m = RE_META.exec(l);
+        if (m) meta[m[1]] = m[2].trim();
+        return !m;
+      });
       const info = lineInfos(lines, cfg);
-      const kept = [];
+      let kept = [];
       info.forEach(inf => inf.ms.forEach(mt => { if (!mt.skip) kept.push({ inf, mt }); }));
+      // Titre complet (Vinted : « iPhone 13, marque : Apple, état : Très bon état, 350,00 € »)
+      let attrTitle = '';
+      let attrTitleN = '';
+      if (meta.TITLE) {
+        const full = meta.TITLE.replace(/\s+/g, ' ').trim();
+        const cut = full.split(RE_TITLE_CUT)[0];
+        attrTitle = cut.replace(RE_AMOUNT_I, ' ').replace(/[\s,·|–-]+$/, '').replace(/\s+/g, ' ').trim();
+        attrTitleN = norm(full);
+        if (!kept.length) {
+          const ti = lineInfos([full], cfg)[0];
+          kept = ti.ms.filter(mt => !mt.skip).map(mt => ({ inf: ti, mt }));
+        }
+      }
       if (!kept.length) return;
       // Ancien prix barré + nouveau prix : on garde le plus bas des prix proches
       const max = Math.max(...kept.map(k => k.mt.value));
@@ -350,8 +378,21 @@
       let { title, titleN } = pickTitle(info, textIdx, cfg, true);
       const inl = inlineText(main.inf);
       if (!title && inl) { titleN = inl; title = rawInline(main.inf); }
+      if (attrTitle.length >= 3 && /[a-z]/i.test(attrTitle)) { title = attrTitle; titleN = norm(attrTitle); }
+      // Vinted : prix « protection acheteurs incluse » (ce que l'acheteur paie vraiment)
+      let incl = null;
+      info.forEach((inf, li) => inf.ms.forEach(mt => {
+        if (incl != null || !(mt.value > main.mt.value && mt.value <= main.mt.value * 1.5 + 5)) return;
+        let after = inf.n.slice(mt.end).replace(/^(\s*,-|\s*[¹²³⁴*]+)+/, '');
+        if (!after.trim()) after = (info[li + 1] || { n: '' }).n;
+        if (RE_INCL.test(after)) incl = mt.value;
+      }));
       const ctxLines = info.filter(inf => !inf.isUrl && inf.n).map(inf => (inf === main.inf ? inl : inf.n)).filter(Boolean);
-      out.push({ price: main.mt.value, title, titleN, ctx: ctxLines.join('\n'), attrLines: info.map(inf => inf.n).filter(Boolean) });
+      if (attrTitleN) ctxLines.unshift(attrTitleN);
+      out.push({
+        price: main.mt.value, title, titleN, ctx: ctxLines.join('\n'), attrLines: info.map(inf => inf.n).filter(Boolean),
+        url: safeUrl(meta.URL || ''), img: safeUrl(meta.IMG || ''), incl,
+      });
     });
     return { listings: out.slice(0, MAX_LISTINGS), orientation: 'blocks' };
   }
@@ -469,7 +510,7 @@
   /* ---------- Analyse principale ---------- */
   /**
    * @param {string} text  texte collé (idéalement précédé de l'URL de la page)
-   * @param {object} opts  { query, siteHint, vehicle, year, km, fuel, gearbox, yearRange, kmRange }
+   * @param {object} opts  { query, siteHint, vehicle, year, km, fuel, gearbox, yearRange, kmRange, yearFrom, yearTo, kmMax }
    */
   function parseListings(text, opts = {}) {
     let rawLines = String(text || '').replace(/\r/g, '').split('\n');
@@ -499,7 +540,7 @@
       const rel = relevance(tokens, l.ctx + '\n' + l.titleN, vehicle);
       const out = {
         price: Math.round(l.price * 100) / 100, title: l.title, titleN: l.titleN, ctx: l.ctx, rel, reason: null,
-        cond: vehicle ? null : detectCondition(l.ctx),
+        cond: vehicle ? null : detectCondition(l.ctx), url: l.url || '', img: l.img || '', incl: l.incl || null,
       };
       if (vehicle) {
         const attrText = l.attrLines.join('\n');
@@ -522,6 +563,9 @@
     const kmRange = Number.isFinite(+opts.kmRange) && +opts.kmRange > 0 ? +opts.kmRange : null;
     const wantYear = +opts.year || null;
     const wantKm = opts.km != null && opts.km !== '' && Number.isFinite(+opts.km) ? +opts.km : null;
+    const yearFrom = +opts.yearFrom || null;
+    const yearTo = +opts.yearTo || null;
+    const kmMax = +opts.kmMax || null;
     const fuelLabels = { essence: 'essence', diesel: 'diesel', hybride: 'hybride', electrique: 'électrique', gpl: 'GPL' };
 
     listings.forEach(l => {
@@ -541,6 +585,8 @@
       }
       if (!l.reason && vehicle) {
         if (wantYear && l.year && Math.abs(l.year - wantYear) > yearRange) l.reason = 'autre année (' + l.year + ')';
+        else if (l.year && ((yearFrom && l.year < yearFrom) || (yearTo && l.year > yearTo))) l.reason = 'autre année (' + l.year + ')';
+        else if (kmMax && l.km != null && l.km > kmMax) l.reason = 'kilométrage trop élevé';
         else if (wantKm != null && kmRange && l.km != null && Math.abs(l.km - wantKm) > kmRange) l.reason = 'kilométrage trop différent';
         else if (opts.fuel && l.fuel && l.fuel !== opts.fuel) l.reason = 'autre carburant (' + fuelLabels[l.fuel] + ')';
         else if (opts.gearbox && l.gearbox && l.gearbox !== opts.gearbox) l.reason = 'autre boîte (' + l.gearbox + ')';
@@ -562,6 +608,9 @@
     listings = listings.map(l => {
       const o = { price: l.price, title: (l.title || '').replace(/\s+/g, ' ').trim().slice(0, 90), cond: l.cond, reason: l.reason };
       if (vehicle) Object.assign(o, { year: l.year || null, km: l.km != null ? l.km : null, fuel: l.fuel || null, gearbox: l.gearbox || null });
+      if (l.url) o.url = l.url;
+      if (l.img) o.img = l.img;
+      if (l.incl) o.incl = Math.round(l.incl * 100) / 100;
       return o;
     });
     return { site, sold, vehicle, mode: blockMode ? 'blocks' : 'lines', relevanceUsed, orientation: parsed.orientation, listings };

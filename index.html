@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Revente – Achat-revente d'occasion</title>
-  <meta name="description" content="Analyse d'achat, suivi de stock et budget pour l'achat-revente d'électronique et de voitures d'occasion.">
+  <meta name="description" content="Analyse d'achat, sélection de bonnes affaires, suivi de stock et budget pour l'achat-revente d'électronique et de voitures d'occasion.">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
@@ -213,6 +213,104 @@
     </section>
 
     <!-- =================================================================== -->
+    <!-- BONNES AFFAIRES                                                     -->
+    <!-- =================================================================== -->
+    <section class="tab" id="tab-deals" data-title="Bonnes affaires" hidden>
+      <p class="deal-meta" id="dealSummary" hidden><strong id="dealSumTitle"></strong> · <span id="dealSumMeta"></span></p>
+
+      <div class="card" id="dealForm">
+        <h2 class="card-title" id="dealFormTitle">Que cherches-tu ?</h2>
+        <label class="field">
+          <span class="label">Nom / modèle</span>
+          <input id="d-name" data-deal="name" type="text" placeholder="ex. Nintendo Switch OLED"
+                 autocomplete="off" autocapitalize="sentences" spellcheck="false" enterkeyhint="done">
+        </label>
+        <div class="grid2">
+          <label class="field">
+            <span class="label">Catégorie</span>
+            <select id="d-category" data-deal="category"></select>
+          </label>
+          <label class="field">
+            <span class="label">Frais par achat</span>
+            <span class="money"><input id="d-extras" data-deal="extras" type="text" inputmode="decimal" placeholder="0" autocomplete="off" enterkeyhint="done"><span class="unit">€</span></span>
+          </label>
+        </div>
+        <p class="hint" id="dealExtrasHint" style="margin:-6px 0 14px">Ajoutés au prix de chaque annonce : envoi, petites pièces…</p>
+        <div id="dealCarFields" hidden>
+          <div class="grid2">
+            <label class="field">
+              <span class="label">Carburant</span>
+              <select id="d-fuel" data-deal="fuel"></select>
+            </label>
+            <label class="field">
+              <span class="label">Boîte</span>
+              <select id="d-gearbox" data-deal="gearbox"></select>
+            </label>
+          </div>
+          <div class="grid3">
+            <label class="field">
+              <span class="label">Année min</span>
+              <input id="d-yearFrom" data-deal="yearFrom" type="text" inputmode="numeric" maxlength="4" placeholder="2016" autocomplete="off" enterkeyhint="done">
+            </label>
+            <label class="field">
+              <span class="label">Année max</span>
+              <input id="d-yearTo" data-deal="yearTo" type="text" inputmode="numeric" maxlength="4" placeholder="2020" autocomplete="off" enterkeyhint="done">
+            </label>
+            <label class="field">
+              <span class="label">Km max</span>
+              <input id="d-kmMax" data-deal="kmMax" type="text" inputmode="numeric" placeholder="120000" autocomplete="off" enterkeyhint="done">
+            </label>
+          </div>
+        </div>
+        <p class="step"><span class="step-n">1</span><span>Ouvre les annonces les plus récentes</span></p>
+        <div class="search-grid" id="dealLinks"></div>
+        <p class="step"><span class="step-n">2</span><span>Sur la page, touche <strong>Partager › Copier les annonces</strong></span></p>
+        <p class="step"><span class="step-n">3</span><span>Reviens ici : l'app compare les annonces entre elles et garde les bonnes affaires</span></p>
+        <button type="button" class="btn btn-primary btn-lg" id="dealPasteBtn">
+          <svg viewBox="0 0 24 24" aria-hidden="true" class="btn-ico"><rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4.5V3h6v1.5M9 10h6M9 14h6M9 18h3"/></svg>
+          Coller les annonces
+        </button>
+        <div class="paste-fallback" id="dealPasteFallback" hidden>
+          <label class="field">
+            <span class="label">Colle ici le texte copié (appui long, puis « Coller »)</span>
+            <textarea id="dealPasteArea" rows="4" placeholder="Texte de la page de résultats…" autocomplete="off" spellcheck="false"></textarea>
+          </label>
+          <button type="button" class="btn btn-secondary btn-lg" id="dealPasteAnalyze">Trier ces annonces</button>
+        </div>
+        <details class="help">
+          <summary>Pourquoi copier la page moi-même ?</summary>
+          <div class="help-body">
+            <p>Leboncoin, Vinted, AutoScout24 et mobile.de interdisent la récupération automatique de leurs annonces et la bloquent. L'app ne peut donc pas aller les chercher seule : tu ouvres la page, le raccourci copie toutes les annonces (avec liens et photos) en un geste, et l'app fait le tri.</p>
+            <p>Les liens et les photos demandent le raccourci <strong>Copier les annonces</strong> à jour (Réglages › Raccourci iPhone). Avec un simple copier-coller du texte, le tri marche aussi, mais sans lien ni photo.</p>
+            <p>Une annonce est une bonne affaire quand son prix laisse ta marge cible (×2, ou ×1,2 pour les voitures) par rapport aux autres annonces du même modèle. Plus tu colles d'annonces (plusieurs pages, plusieurs sites), plus l'estimation est fiable.</p>
+          </div>
+        </details>
+        <button type="button" class="btn btn-ghost btn-lg" id="dealReset" hidden>Nouvelle recherche (vider la liste)</button>
+      </div>
+
+      <div id="dealDeckWrap" hidden>
+        <div class="seg seg-2" id="dealFilter" role="radiogroup" aria-label="Annonces à afficher">
+          <button type="button" role="radio" data-deal-filter="good" aria-checked="true">Bonnes affaires</button>
+          <button type="button" role="radio" data-deal-filter="all" aria-checked="false">Toutes</button>
+        </div>
+        <div class="deck" id="deck" aria-live="polite"></div>
+        <div class="card deck-empty" id="deckEmpty" hidden></div>
+        <div class="deck-actions" id="deckActions">
+          <button type="button" class="deck-btn pass" data-deal-act="pass" aria-label="Passer cette annonce">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+          </button>
+          <button type="button" class="deck-btn undo" data-deal-act="undo" aria-label="Annuler le dernier choix">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
+          </button>
+          <button type="button" class="deck-btn keep" data-deal-act="keep" aria-label="Garder : ajouter au stock">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7.5-4.6-7.5-10.1A4.2 4.2 0 0 1 12 7.4a4.2 4.2 0 0 1 7.5 2.5C19.5 15.4 12 20 12 20z"/></svg>
+          </button>
+        </div>
+        <p class="hint deck-hint">Glisse à droite pour garder (ajout au stock), à gauche pour passer.</p>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
     <!-- STOCK                                                               -->
     <!-- =================================================================== -->
     <section class="tab" id="tab-stock" data-title="Stock" hidden>
@@ -334,27 +432,46 @@
 
       <div class="card" id="shortcutCard">
         <h2 class="card-title">Raccourci iPhone</h2>
-        <p class="hint" style="margin-top:0">Le raccourci « Copier les annonces » copie toute une page de résultats en un geste depuis Safari. À créer une seule fois :</p>
+        <p class="hint" style="margin-top:0">Le raccourci « Copier les annonces » copie toute une page de résultats en un geste depuis Safari, avec le lien et la photo de chaque annonce. À créer une seule fois :</p>
         <ol class="steps">
           <li>Ouvre l'app <strong>Raccourcis</strong>, touche <strong>+</strong> et nomme le raccourci <strong>Copier les annonces</strong>.</li>
           <li>Ajoute l'action <strong>Exécuter JavaScript sur la page web</strong> (cherche « JavaScript ») et remplace tout son code par :</li>
         </ol>
-        <pre class="code" id="shortcutCode">var t = document.body.innerText;
-if (/autoscout24|mobile\.de/.test(location.hostname)) {
-  var a = [].slice.call(document.querySelectorAll("article")).filter(function (e) {
-    return /€/.test(e.innerText) &amp;&amp; !e.querySelector("article");
-  });
-  if (a.length &gt; 2) t = a.map(function (e) { return e.innerText; }).join("\n----\n");
+        <pre class="code" id="shortcutCode">var P = /\d\s?(€|EUR)|(€|EUR)\s?\d/, I = /\/(items?|ad|annonces?|itm|offres?|offers?|angebote?|details?|vi)\b|\.htm/i, D = /\d{4,}|[0-9a-f]{8}-[0-9a-f]{4}-/i;
+var groups = {}, order = [], out = [];
+function key(a) { var m = /[?&amp;]id=(\d+)/.exec(a.search); return a.hostname + a.pathname + (m ? "?" + m[1] : ""); }
+function others(el, k) {
+  var ls = el.querySelectorAll("a[href]");
+  for (var i = 0; i &lt; ls.length; i++) { var o = key(ls[i]); if (o !== k &amp;&amp; groups.hasOwnProperty(o)) return true; }
+  return false;
 }
-completion(location.href + "\n" + t);</pre>
+[].slice.call(document.querySelectorAll("a[href]")).forEach(function (a) {
+  var p = a.pathname + a.search;
+  if (!/^https?:/.test(a.href) || !I.test(p) || !D.test(p)) return;
+  var k = key(a);
+  if (!groups.hasOwnProperty(k)) { groups[k] = []; order.push(k); }
+  groups[k].push(a);
+});
+order.forEach(function (k) {
+  var ls = groups[k], el = ls[0], up = el.parentElement;
+  while (up &amp;&amp; up !== document.body &amp;&amp; up.textContent.length &lt; 3000 &amp;&amp; !others(up, k)) { el = up; up = el.parentElement; }
+  var txt = el.innerText || "";
+  if (!P.test(txt) || out.length &gt;= 150) return;
+  var a = ls.filter(function (x) { return x.title; })[0] || ls[0], img = null, area = 0;
+  [].slice.call(el.querySelectorAll("img")).forEach(function (i) { var s = i.width * i.height; if (i.width &gt;= 60 &amp;&amp; s &gt; area) { area = s; img = i; } });
+  var src = img ? img.currentSrc || img.src || "" : "";
+  if (img &amp;&amp; !/^http/.test(src)) src = img.getAttribute("data-src") || (img.getAttribute("srcset") || "").split(" ")[0] || "";
+  out.push((a.title ? "@@TITLE " + a.title + "\n" : "") + txt + "\n@@URL " + a.href + (/^http/.test(src) ? "\n@@IMG " + src : ""));
+});
+completion(location.href + "\n" + (out.length &gt; 2 ? out.join("\n----\n") : document.body.innerText));</pre>
         <button type="button" class="btn btn-secondary btn-lg" data-action="copy-code">Copier ce code</button>
-        <p class="hint">Tu as déjà créé le raccourci avec l'ancien code ? Il fonctionne toujours, mais remplace-le par celui-ci : le tri est plus fiable sur AutoScout24 et mobile.de.</p>
+        <p class="hint">Tu as déjà créé le raccourci avec un ancien code ? Remplace-le par celui-ci : il ajoute le lien et la photo de chaque annonce, indispensables pour l'onglet Affaires.</p>
         <ol class="steps" start="3">
           <li>Ajoute l'action <strong>Copier dans le presse-papiers</strong>.</li>
           <li>Dans les détails du raccourci (ⓘ), vérifie que <strong>Afficher dans la feuille de partage</strong> est activé.</li>
           <li>Dans <strong>Réglages › Apps › Raccourcis › Avancé</strong>, active <strong>Autoriser l'exécution de scripts</strong>.</li>
         </ol>
-        <p class="hint">Utilisation : sur la page de résultats dans Safari, touche <strong>Partager › Copier les annonces</strong> (autorise l'accès au site la première fois), puis reviens ici et touche « Coller et analyser les annonces ».</p>
+        <p class="hint">Utilisation : sur la page de résultats dans Safari, touche <strong>Partager › Copier les annonces</strong> (autorise l'accès au site la première fois), puis reviens ici et touche « Coller et analyser les annonces » (onglet Analyser) ou « Coller les annonces » (onglet Affaires).</p>
       </div>
 
       <div class="card">
@@ -386,7 +503,7 @@ completion(location.href + "\n" + t);</pre>
         <p class="hint">L'app s'ouvre alors en plein écran et fonctionne hors ligne.</p>
       </div>
 
-      <p class="version" id="version">Version 1.2.0</p>
+      <p class="version" id="version">Version 1.3.0</p>
     </section>
   </main>
 
@@ -395,13 +512,17 @@ completion(location.href + "\n" + t);</pre>
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/><path d="M8 12.5v-2M10.5 12.5v-4M13 12.5V10"/></svg>
       <span>Analyser</span>
     </button>
+    <button type="button" class="tab-btn" data-tab="deals">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="6.5" width="13" height="15" rx="2.5"/><path d="M8 3h10a2.5 2.5 0 0 1 2.5 2.5V17"/><path d="M10 17.5s-3.2-2-3.2-4.3a1.75 1.75 0 0 1 3.2-1 1.75 1.75 0 0 1 3.2 1c0 2.3-3.2 4.3-3.2 4.3z"/></svg>
+      <span>Affaires</span>
+    </button>
     <button type="button" class="tab-btn" data-tab="stock">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5z"/><path d="M3.5 7.5 12 12l8.5-4.5M12 12v9"/></svg>
       <span>Stock</span>
     </button>
     <button type="button" class="tab-btn" data-tab="dashboard">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
-      <span>Tableau de bord</span>
+      <span>Bilan</span>
     </button>
     <button type="button" class="tab-btn" data-tab="settings">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>

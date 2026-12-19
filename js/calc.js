@@ -283,6 +283,59 @@
     return res;
   }
 
+  /* ---------- Sélection de bonnes affaires ---------- */
+
+  const DEAL_RANK = { acheter: 0, negocier: 1, passer: 2 };
+
+  /**
+   * Évalue chaque annonce d'une recherche par rapport à toutes les autres.
+   * pool : [{ k: clé, p: prix affiché, incl: prix payé par l'acheteur (Vinted), s: source,
+   *           c: état détecté, y: année, km, f, g, r: motif d'exclusion (null = annonce valable) }]
+   * opts : { category, extras (frais par achat), platform, condition (état par défaut) }
+   * Renvoie les annonces évaluées, les meilleures d'abord :
+   *   [{ k, a: résultat d'analyze, cost, suspect, profitAtOffer }]
+   * Une annonce « prix trop bas » n'est jamais comparable mais reste évaluée (suspect: true).
+   */
+  function evaluateDeals(pool, opts, settings) {
+    opts = opts || {};
+    const list = (pool || []).filter(l => l && parseNum(l.p) > 0);
+    const comps = list.filter(l => !l.r).map(l => ({
+      key: l.k, comp: normalizeComp({ p: l.p, s: l.s, c: l.c, y: l.y, k: l.km, f: l.f, g: l.g }),
+    }));
+    const out = [];
+    list.forEach(l => {
+      const suspect = l.r === 'prix trop bas';
+      if (l.r && !suspect) return;
+      const others = comps.filter(c => c.key !== l.k).map(c => c.comp);
+      if (others.length < 3) return;
+      const price = parseNum(l.incl) > parseNum(l.p) ? parseNum(l.incl) : parseNum(l.p);
+      const a = analyze({
+        price,
+        shipping: parseNum(opts.extras),
+        comps: others,
+        condition: l.c || opts.condition || 'tres_bon',
+        repairBeforeSale: false,
+        platform: opts.platform,
+        category: opts.category,
+        year: l.y,
+        km: l.km,
+      }, settings);
+      if (!a.enoughComps || !DEAL_RANK.hasOwnProperty(a.verdict)) return;
+      const r = { k: l.k, a, price, cost: a.cost, suspect };
+      if (a.verdict === 'negocier') r.profitAtOffer = round(a.net - (a.offer + a.extras), 2);
+      out.push(r);
+    });
+    out.sort((x, y) => {
+      const rx = DEAL_RANK[x.a.verdict];
+      const ry = DEAL_RANK[y.a.verdict];
+      if (rx !== ry) return rx - ry;
+      if (x.suspect !== y.suspect) return x.suspect ? 1 : -1;
+      if (rx === 0) return y.a.profit - x.a.profit;
+      return (x.a.discountNeeded || 0) - (y.a.discountNeeded || 0) || y.a.profit - x.a.profit;
+    });
+    return out;
+  }
+
   /* ---------- Articles du stock ---------- */
 
   /** Frais annexes : réparation + envoi / transport + déplacement + papiers (voitures). */
@@ -385,7 +438,7 @@
   return {
     parseNum, parseIntLoose, parseList, round, quantile, median, detectOutliers, estimate, niceFloor,
     normalizeComp, compValue, sourceSummary, vehicleAdjust, vehicleTarget, buyRules,
-    resaleCondition, analyze, paidOf, extrasOf, itemCost, itemEstimate, saleNet, realProfit,
+    resaleCondition, analyze, evaluateDeals, paidOf, extrasOf, itemCost, itemEstimate, saleNet, realProfit,
     daysBetween, dashboard, toCSV, csvCell, BOUGHT, IN_STOCK,
   };
 });

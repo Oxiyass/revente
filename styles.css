@@ -373,6 +373,7 @@ input[type="search"]::-webkit-search-decoration { -webkit-appearance: none; }
   margin: 12px 0 14px;
 }
 .search-grid .btn { padding: 0 8px; font-size: 15px; }
+.search-grid .btn:last-child:nth-child(odd) { grid-column: 1 / -1; }
 
 /* ---------- Prix comparables ---------- */
 .comp-input { display: flex; gap: 8px; align-items: stretch; }
@@ -901,6 +902,195 @@ input[type="checkbox"].switch:checked {
 .steps { margin: 0; padding-left: 22px; line-height: 1.6; }
 .version { margin: 4px 0 20px; text-align: center; font-size: 13px; color: var(--text-3); }
 
+/* ---------- Bonnes affaires ---------- */
+.deal-meta {
+  margin: -2px 0 10px;
+  font-size: 14px;
+  line-height: 1.35;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.deal-meta strong { color: var(--text); font-weight: 700; }
+#dealForm .grid3 { grid-template-columns: 1fr 1fr 1.25fr; }
+#dealFilter { margin: 0 0 12px; }
+
+.deck {
+  display: grid;
+  margin: 0 0 14px;
+}
+.deal-card {
+  grid-area: 1 / 1;
+  align-self: start;
+  position: relative;
+  overflow: hidden;
+  border-radius: 20px;
+  background: var(--card);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, .10), 0 1px 3px rgba(0, 0, 0, .08);
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  transition: transform .22s ease, opacity .22s ease;
+}
+.deal-card.top { z-index: 2; cursor: grab; }
+.deal-card.next {
+  z-index: 1;
+  transform: translateY(10px) scale(.95);
+  transform-origin: 50% 100%;
+  pointer-events: none;
+}
+.deal-card.next .dc-body { opacity: 0; transition: opacity .15s ease; }
+.deal-card.dragging { transition: none; cursor: grabbing; }
+.deal-card.leaving { transition: transform .26s ease-in, opacity .26s ease-in; pointer-events: none; }
+.deal-card.next.leaving, .deal-card.dragging ~ .deal-card.next { transition: transform .15s ease; }
+.dc-photo {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: clamp(110px, 19vh, 200px);
+  background: var(--field);
+}
+.dc-ph { font-size: 22px; font-weight: 800; color: var(--text-3); letter-spacing: .5px; }
+.dc-photo img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  -webkit-user-drag: none;
+  pointer-events: none;
+}
+.dc-src {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 1;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, .62);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+}
+.dc-stamp {
+  position: absolute;
+  top: 22px;
+  z-index: 2;
+  padding: 2px 10px;
+  border: 3px solid currentColor;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, .88);
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+.dc-stamp.keep { left: 16px; color: var(--good); transform: rotate(-12deg); }
+.dc-stamp.pass { right: 16px; color: var(--bad); transform: rotate(12deg); }
+@media (prefers-color-scheme: dark) {
+  .dc-stamp { background: rgba(0, 0, 0, .7); }
+  .dc-stamp.keep { color: var(--good-text); }
+  .dc-stamp.pass { color: var(--bad-text); }
+}
+.dc-body { padding: 12px 16px 16px; }
+.dc-verdict {
+  display: inline-block;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: .3px;
+  white-space: nowrap;
+}
+.dc-verdict.v-acheter { background: var(--good); color: #fff; }
+.dc-verdict.v-negocier { background: var(--warn); color: #1c1c1e; }
+.dc-verdict.v-passer { background: var(--bad); color: #fff; }
+.dc-title {
+  display: -webkit-box;
+  margin: 8px 0 2px;
+  overflow: hidden;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.25;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.dc-specs { margin: 0 0 10px; font-size: 14px; color: var(--text-2); }
+.dc-prices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0 0 10px;
+}
+.dc-prices > div { min-width: 0; padding: 8px 8px 7px; border-radius: 12px; background: var(--field); }
+.dc-prices small {
+  display: block;
+  font-size: 12px;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dc-prices strong {
+  display: block;
+  margin: 1px 0;
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.2px;
+  white-space: nowrap;
+}
+.dc-prices strong.pos { color: var(--good-text); }
+.dc-prices strong.neg { color: var(--bad-text); }
+.dc-note { margin: 0 0 10px; font-size: 14px; line-height: 1.4; }
+.dc-warn { padding: 8px 10px; border-radius: 10px; background: var(--warn-weak); color: var(--warn-text); }
+.dc-info { color: var(--text-2); }
+.dc-link { width: 100%; }
+.dc-nolink { margin: 0; font-size: 13px; color: var(--text-3); }
+
+.deck-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  margin: 0 0 10px;
+}
+.deck-btn {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--card);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, .14);
+  transition: transform .12s, opacity .15s;
+}
+.deck-btn:active { transform: scale(.9); }
+.deck-btn:disabled { opacity: .35; box-shadow: none; }
+.deck-btn svg {
+  width: 30px;
+  height: 30px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.deck-btn.pass { color: var(--bad-text); }
+.deck-btn.keep { color: var(--good-text); }
+.deck-btn.keep svg { fill: currentColor; stroke-width: 1.5; }
+.deck-btn.undo { width: 50px; height: 50px; color: var(--text-2); }
+.deck-btn.undo svg { width: 24px; height: 24px; stroke-width: 2.4; }
+@media (prefers-color-scheme: dark) {
+  .deck-btn { background: #2c2c2e; box-shadow: none; }
+}
+.deck-hint { margin: 0 0 14px; text-align: center; font-size: 13px; }
+.deck-empty { text-align: center; }
+.deck-empty p { margin: 0 0 10px; }
+.deck-empty .hint { margin: 0 0 14px; }
+
 /* ---------- Barre d'onglets ---------- */
 .tabbar {
   position: fixed;
@@ -909,7 +1099,7 @@ input[type="checkbox"].switch:checked {
   bottom: 0;
   z-index: 30;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   padding: 0 var(--safe-r) var(--safe-b) var(--safe-l);
   background: var(--card);
   background: color-mix(in srgb, var(--card) 95%, transparent);
@@ -1024,6 +1214,7 @@ dialog.sheet[open] { animation: sheet-in .22s ease-out; }
   left: 50%;
   bottom: calc(var(--tabbar-h) + var(--safe-b) + 14px);
   z-index: 50;
+  width: max-content;
   max-width: calc(100% - 32px);
   padding: 12px 16px;
   border-radius: 12px;

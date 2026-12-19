@@ -1,6 +1,6 @@
 # Revente – Achat-revente d'occasion (PWA)
 
-Application web mobile pour analyser un achat d'occasion (consoles, smartphones, écouteurs, appareils photo… et voitures), décider **ACHETER / NÉGOCIER / PASSER**, suivre son stock et son budget.
+Application web mobile pour analyser un achat d'occasion (consoles, smartphones, écouteurs, appareils photo… et voitures), décider **ACHETER / NÉGOCIER / PASSER**, trier les bonnes affaires en cartes à glisser, suivre son stock et son budget.
 
 - 100 % HTML/CSS/JavaScript, sans serveur ni compte : les données restent dans le téléphone (localStorage).
 - Installable sur l'écran d'accueil de l'iPhone, fonctionne hors ligne.
@@ -37,35 +37,66 @@ Choisis la catégorie **Voiture** : la fiche s'adapte.
 
 Tous ces réglages se modifient dans **Réglages › Voitures**.
 
+## Bonnes affaires (v1.3)
+
+L'onglet **Affaires** présente les annonces en cartes à glisser : à droite pour **garder** (l'annonce part dans le Stock avec le statut « à acheter », son lien, sa photo et ses prix comparables), à gauche pour **passer**. Le bouton ↶ annule le dernier choix (et retire l'article du stock s'il n'a pas changé de statut).
+
+1. Saisis le modèle cherché, la catégorie et les **frais par achat** (envoi, ou pour une voiture : trajet, carte grise, contrôle technique). Pour une voiture : carburant, boîte, années min / max et kilométrage max (tous facultatifs).
+2. Touche **Vinted**, **Leboncoin** ou **eBay** (ou **Leboncoin**, **AutoScout24.fr / .de**, **mobile.de** pour une voiture) : la recherche s'ouvre triée par annonces **les plus récentes**.
+3. Sur la page, **Partager › Copier les annonces**, puis reviens et touche **Coller les annonces**. Répète avec d'autres sites ou d'autres pages : les doublons sont ignorés, les annonces déjà vues ne reviennent pas.
+
+Chaque annonce est comparée à **toutes les autres annonces valables** de la liste (décote par source, état, correction année / kilométrage pour les voitures), avec les mêmes règles que l'onglet Analyser : n'apparaissent dans « Bonnes affaires » que les annonces **ACHETER** (bénéfice à ta marge cible) ou **NÉGOCIER** (avec le prix à proposer). « Toutes » montre aussi les autres, des plus proches aux plus chères. Sur Vinted, c'est le prix **protection acheteurs incluse** qui compte. Une annonce beaucoup moins chère que les autres apparaît avec un avertissement (arnaque, panne ou pièce manquante possibles). Il faut au moins 4 annonces comparables.
+
+**Pourquoi il faut copier la page soi-même** : Leboncoin, Vinted, AutoScout24 et mobile.de interdisent l'extraction automatique de leurs annonces dans leurs conditions d'utilisation et la bloquent (protections anti-robots, blocage des requêtes venant d'autres sites). Une app sans serveur ne peut donc pas aller les chercher seule, et contourner ces protections n'est pas une option. Le raccourci fait le travail en un geste depuis la page que tu as ouverte. Seul eBay propose une API officielle (gratuite, avec un compte développeur) qui permettrait une récupération vraiment automatique ; elle demanderait un petit serveur ou une tâche planifiée.
+
 ### Créer le raccourci « Copier les annonces » (une seule fois)
 
 1. Ouvre l'app **Raccourcis**, touche **+**, nomme le raccourci **Copier les annonces**.
 2. Ajoute l'action **Exécuter JavaScript sur la page web** (cherche « JavaScript ») et remplace son code par :
    ```js
-   var t = document.body.innerText;
-   if (/autoscout24|mobile\.de/.test(location.hostname)) {
-     var a = [].slice.call(document.querySelectorAll("article")).filter(function (e) {
-       return /€/.test(e.innerText) && !e.querySelector("article");
-     });
-     if (a.length > 2) t = a.map(function (e) { return e.innerText; }).join("\n----\n");
+   var P = /\d\s?(€|EUR)|(€|EUR)\s?\d/, I = /\/(items?|ad|annonces?|itm|offres?|offers?|angebote?|details?|vi)\b|\.htm/i, D = /\d{4,}|[0-9a-f]{8}-[0-9a-f]{4}-/i;
+   var groups = {}, order = [], out = [];
+   function key(a) { var m = /[?&]id=(\d+)/.exec(a.search); return a.hostname + a.pathname + (m ? "?" + m[1] : ""); }
+   function others(el, k) {
+     var ls = el.querySelectorAll("a[href]");
+     for (var i = 0; i < ls.length; i++) { var o = key(ls[i]); if (o !== k && groups.hasOwnProperty(o)) return true; }
+     return false;
    }
-   completion(location.href + "\n" + t);
+   [].slice.call(document.querySelectorAll("a[href]")).forEach(function (a) {
+     var p = a.pathname + a.search;
+     if (!/^https?:/.test(a.href) || !I.test(p) || !D.test(p)) return;
+     var k = key(a);
+     if (!groups.hasOwnProperty(k)) { groups[k] = []; order.push(k); }
+     groups[k].push(a);
+   });
+   order.forEach(function (k) {
+     var ls = groups[k], el = ls[0], up = el.parentElement;
+     while (up && up !== document.body && up.textContent.length < 3000 && !others(up, k)) { el = up; up = el.parentElement; }
+     var txt = el.innerText || "";
+     if (!P.test(txt) || out.length >= 150) return;
+     var a = ls.filter(function (x) { return x.title; })[0] || ls[0], img = null, area = 0;
+     [].slice.call(el.querySelectorAll("img")).forEach(function (i) { var s = i.width * i.height; if (i.width >= 60 && s > area) { area = s; img = i; } });
+     var src = img ? img.currentSrc || img.src || "" : "";
+     if (img && !/^http/.test(src)) src = img.getAttribute("data-src") || (img.getAttribute("srcset") || "").split(" ")[0] || "";
+     out.push((a.title ? "@@TITLE " + a.title + "\n" : "") + txt + "\n@@URL " + a.href + (/^http/.test(src) ? "\n@@IMG " + src : ""));
+   });
+   completion(location.href + "\n" + (out.length > 2 ? out.join("\n----\n") : document.body.innerText));
    ```
-   Sur AutoScout24 (et mobile.de si la page s'y prête), le code copie chaque annonce séparément, ce qui rend le tri plus fiable. Ailleurs, il copie toute la page. L'ancien code d'une ligne (`completion(location.href + "\n" + document.body.innerText);`) fonctionne toujours.
+   Le code repère chaque annonce de la page (Vinted, Leboncoin, eBay, AutoScout24, mobile.de) et copie son texte, son **lien** et sa **photo**, séparés par `----`. Si la page n'a pas la forme attendue, il copie tout le texte de la page. Les anciennes versions du code fonctionnent toujours pour l'onglet Analyser, mais sans lien ni photo dans l'onglet Affaires.
 3. Ajoute l'action **Copier dans le presse-papiers**.
 4. Dans les détails du raccourci (ⓘ), vérifie que **Afficher dans la feuille de partage** est activé.
 5. Dans **Réglages › Apps › Raccourcis › Avancé**, active **Autoriser l'exécution de scripts**.
 
-Utilisation : sur la page de résultats dans Safari, **Partager › Copier les annonces** (autorise l'accès au site la première fois), puis « Coller et analyser » dans l'app. Fais défiler la page avant pour charger plus d'annonces.
+Utilisation : sur la page de résultats dans Safari, **Partager › Copier les annonces** (autorise l'accès au site la première fois), puis « Coller et analyser » (onglet Analyser) ou « Coller les annonces » (onglet Affaires) dans l'app. Fais défiler la page avant pour charger plus d'annonces et de photos.
 
 ## Contenu du dossier
 
 | Fichier | Rôle |
 |---|---|
-| `index.html` | Structure de l'app (4 onglets) |
+| `index.html` | Structure de l'app (5 onglets : Analyser, Affaires, Stock, Bilan, Réglages) |
 | `styles.css` | Design mobile-first, mode clair/sombre |
-| `js/calc.js` | Calculs : médiane, valeurs aberrantes, décotes, bénéfice, verdict, tableau de bord, CSV |
-| `js/parser.js` | Analyse du texte copié depuis Vinted, Leboncoin, eBay, Back Market, AutoScout24, mobile.de |
+| `js/calc.js` | Calculs : médiane, valeurs aberrantes, décotes, bénéfice, verdict, sélection des bonnes affaires, tableau de bord, CSV |
+| `js/parser.js` | Analyse du texte copié depuis Vinted, Leboncoin, eBay, Back Market, AutoScout24, mobile.de (prix, titre, état, lien, photo) |
 | `js/app.js` | Interface, stockage local, export |
 | `sw.js` | Service worker (hors ligne) |
 | `manifest.json` + `icons/` | Installation sur l'écran d'accueil |
